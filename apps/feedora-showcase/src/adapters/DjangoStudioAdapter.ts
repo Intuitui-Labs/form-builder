@@ -1,7 +1,10 @@
-import type {
-  CreateSurveyPayload,
-  ICreatorStudioPort,
-  StudioSurvey,
+import {
+  StudioApiError,
+  type CreateSurveyPayload,
+  type EditableSurvey,
+  type ICreatorStudioPort,
+  type StudioSurvey,
+  type UpdateSurveyPayload,
 } from '../domain/ports/ICreatorStudioPort';
 
 export class DjangoStudioAdapter implements ICreatorStudioPort {
@@ -149,5 +152,53 @@ export class DjangoStudioAdapter implements ICreatorStudioPort {
     if (!res.ok || !data?.ok) {
       throw new Error(data?.error || `Failed to save survey access rules (HTTP ${res.status})`);
     }
+  }
+
+  private async json(path: string, init: RequestInit, fallback: string): Promise<any> {
+    const res = await this.fetchImpl(this.url(path), { credentials: 'include', ...init });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      if (res.status === 403 && /csrf/i.test(String(data?.error ?? data?.detail ?? ''))) {
+        this.csrfToken = null;
+      }
+      throw new StudioApiError(data?.error || `${fallback} (HTTP ${res.status})`, res.status, data?.code, data ?? undefined);
+    }
+    return data;
+  }
+
+  async getSurveyForEdit(uuid: string): Promise<EditableSurvey> {
+    const data = await this.json(`/api/v1/surveys/${uuid}/edit/`, { method: 'GET' }, 'Failed to load survey');
+    return data.survey as EditableSurvey;
+  }
+
+  async updateSurvey(uuid: string, payload: UpdateSurveyPayload): Promise<EditableSurvey> {
+    const data = await this.json(
+      `/api/v1/surveys/${uuid}/edit/`,
+      { method: 'POST', headers: await this.mutationHeaders(), body: JSON.stringify(payload) },
+      'Failed to save survey',
+    );
+    return data.survey as EditableSurvey;
+  }
+
+  async deleteSurvey(uuid: string): Promise<void> {
+    await this.json(
+      `/api/v1/surveys/${uuid}/delete/`,
+      { method: 'POST', headers: await this.mutationHeaders(), body: '{}' },
+      'Failed to delete survey',
+    );
+  }
+
+  async exportResponsesCsv(uuid: string): Promise<{ filename: string; csv: string }> {
+    const res = await this.fetchImpl(this.url(`/api/v1/surveys/${uuid}/export.csv`), {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new StudioApiError(data?.error || `Failed to export responses (HTTP ${res.status})`, res.status, data?.code);
+    }
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    return { filename: match?.[1] ?? `feedora_${uuid}_export.csv`, csv: await res.text() };
   }
 }

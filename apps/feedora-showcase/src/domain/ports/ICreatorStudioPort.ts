@@ -36,6 +36,78 @@ export interface CreateSurveyPayload {
   readonly questions: StudioQuestionPayload[];
 }
 
+/** Editable survey as returned by GET /api/v1/surveys/<uuid>/edit/ (M2.1). */
+export interface EditableQuestionOption {
+  readonly id?: number;
+  readonly text: string;
+  readonly answerCount?: number;
+}
+
+export interface EditableQuestion {
+  readonly id?: number;
+  readonly code?: string;
+  readonly text: string;
+  readonly type: StudioQuestionPayload['type'];
+  readonly construct?: string;
+  readonly required?: boolean;
+  readonly ratingStyle?: string;
+  readonly ratingMax?: number;
+  readonly sectionTitle?: string;
+  readonly sectionNum?: number;
+  readonly answerCount?: number;
+  readonly options: EditableQuestionOption[];
+}
+
+export interface SurveyTheme {
+  readonly accent?: string;
+  readonly background?: string;
+  readonly submitLabel?: string;
+  readonly buttonColor?: string;
+  readonly buttonRadius?: string;
+  readonly buttonPadding?: string;
+  readonly buttonFontSize?: string;
+  readonly questionFont?: string;
+  readonly headerFont?: string;
+  readonly headerImage?: string;
+}
+
+export interface EditableSurvey {
+  readonly uuid: string;
+  readonly accessCode: string;
+  readonly title: string;
+  readonly description: string;
+  readonly isHmsam: boolean;
+  readonly isDraft: boolean;
+  readonly isActive: boolean;
+  readonly scopeKind?: 'organization' | 'platform';
+  readonly organizationId?: number | null;
+  readonly responseCount: number;
+  readonly theme: SurveyTheme;
+  readonly features: Record<string, unknown>;
+  readonly questions: EditableQuestion[];
+}
+
+export interface UpdateSurveyPayload {
+  readonly title?: string;
+  readonly description?: string;
+  readonly theme?: SurveyTheme;
+  /** Full question list; questions/options keep their id to be updated in place. */
+  readonly questions?: EditableQuestion[];
+}
+
+/** Error raised by studio calls; `code` mirrors the API's machine-readable code (e.g. survey_has_responses). */
+export class StudioApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = 'StudioApiError';
+  }
+}
+
 export interface ICreatorStudioPort {
   listSurveys(): Promise<StudioSurvey[]>;
   createSurvey(payload: CreateSurveyPayload): Promise<{
@@ -56,4 +128,9 @@ export interface ICreatorStudioPort {
     status: 'draft' | 'published';
   }>;
   updateSurveyPolicy?(uuid: string, features: Record<string, unknown>): Promise<void>;
+  getSurveyForEdit?(uuid: string): Promise<EditableSurvey>;
+  updateSurvey?(uuid: string, payload: UpdateSurveyPayload): Promise<EditableSurvey>;
+  deleteSurvey?(uuid: string): Promise<void>;
+  /** Pseudonymised CSV of an active survey's responses. */
+  exportResponsesCsv?(uuid: string): Promise<{ filename: string; csv: string }>;
 }
