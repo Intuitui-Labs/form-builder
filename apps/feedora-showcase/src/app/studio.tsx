@@ -278,6 +278,8 @@ export default function StudioScreen() {
     scopeId: string;
     scopeKind: 'organization' | 'platform';
   } | null>(null);
+  // Survey card: rarely used actions live behind a per-card overflow menu.
+  const [openCardMenu, setOpenCardMenu] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<{ uuid: string; title: string; responseCount: number } | null>(null);
   const [publishSuccess, setPublishSuccess] = useState<{
     uuid: string;
@@ -1077,6 +1079,7 @@ export default function StudioScreen() {
                 <LegendList
                   data={surveys}
                   keyExtractor={(s) => String(s.id || s.uuid)}
+                  extraData={openCardMenu}
                   renderItem={({ item: s }) => (
                     <View style={styles.surveyCard}>
                     <View style={styles.surveyCardHeader}>
@@ -1128,86 +1131,6 @@ export default function StudioScreen() {
                         <Text style={styles.cardActionPrimaryText}>Take in Engine 🚀</Text>
                       </Pressable>
                       <Pressable
-                        style={styles.cardActionSecondary}
-                        onPress={async () => {
-                          try {
-                            const meta = await transportPort.fetchSurveyMeta(s.uuid);
-                            setFormTitle(meta.survey.title);
-                            setFormDesc(meta.survey.description || '');
-                            setIsHmsam(meta.survey.is_hmsam);
-                            const access = (meta.features?.accessPolicy || {}) as Record<string, unknown>;
-                            setRequiresAccount(Boolean(access.requiresAccount));
-                            setRequiresOrganizationMembership(Boolean(access.organizationMembershipRequired));
-                            setAccessCodeRequired(Boolean(meta.features?.accessCodeRequired));
-                            setRepeatReward(isRepeatRewardStrategy(access.rewardStrategy) ? access.rewardStrategy : 'first_attempt_only');
-                            setMaxAttempts(access.maxAttempts != null ? String(access.maxAttempts) : '');
-                            setAllowRedo(access.maxAttempts == null ? Boolean(access.allowRedo) : Number(access.maxAttempts) > 1);
-                            setCooldownMinutes(access.cooldownMinutes != null ? String(access.cooldownMinutes) : '');
-                            setPrerequisiteIds(meta.survey.prerequisites || []);
-                            setPrerequisiteDelayMinutes(meta.survey.unlockDelayMs ? String(meta.survey.unlockDelayMs / 60_000) : '');
-                            setSequenceGroup(meta.survey.sequenceGroup || '');
-                            setSequenceOrder(meta.survey.sequenceOrder != null ? String(meta.survey.sequenceOrder) : '1');
-                            setEnforceSequence(Boolean(meta.survey.enforceSequence));
-                            setQuestions(
-                              meta.questions.map((q) => ({
-                                text: q.text,
-                                code: q.code,
-                                type: (q.type as any) || 'likert',
-                                construct: q.construct,
-                                required: q.required,
-                                ratingMax: q.ratingMax || 5,
-                                ratingStyle: q.ratingStyle || 'likert',
-                                sectionTitle: q.sectionTitle,
-                                options: q.options ? q.options.map((opt) => opt.text) : [],
-                              })),
-                            );
-                            setEditTarget(null);
-                            setActiveTab('builder');
-                          } catch (err) {
-                            showDialog('Load Error', (err as Error).message);
-                          }
-                        }}
-                      >
-                        <Text style={styles.cardActionSecondaryText}>Clone into Scaffolder ⚡</Text>
-                      </Pressable>
-                      {s.isActive && studioPort.updateSurveyPolicy ? (
-                        <Pressable
-                          style={styles.cardActionSecondary}
-                          onPress={async () => {
-                            try {
-                              const meta = await transportPort.fetchSurveyMeta(s.uuid);
-                              const access = (meta.features?.accessPolicy || {}) as Record<string, unknown>;
-                              const prerequisites = (meta.features?.prerequisites || {}) as Record<string, unknown>;
-                              const sequence = (meta.features?.sequence || {}) as Record<string, unknown>;
-                              setRequiresAccount(Boolean(access.requiresAccount));
-                              setRequiresOrganizationMembership(Boolean(access.organizationMembershipRequired));
-                              setAccessCodeRequired(Boolean(meta.features?.accessCodeRequired));
-                              setRepeatReward(isRepeatRewardStrategy(access.rewardStrategy) ? access.rewardStrategy : 'first_attempt_only');
-                              setMaxAttempts(access.maxAttempts != null ? String(access.maxAttempts) : '');
-                              setAllowRedo(access.maxAttempts == null ? Boolean(access.allowRedo) : Number(access.maxAttempts) > 1);
-                              setCooldownMinutes(access.cooldownMinutes != null ? String(access.cooldownMinutes) : '');
-                              setPrerequisiteIds(Array.isArray(prerequisites.completedFormIds) ? prerequisites.completedFormIds.map(String) : []);
-                              setPrerequisiteDelayMinutes(prerequisites.unlockDelayMs ? String(Number(prerequisites.unlockDelayMs) / 60_000) : '');
-                              setSequenceGroup(typeof sequence.groupId === 'string' ? sequence.groupId : '');
-                              setSequenceOrder(sequence.order != null ? String(sequence.order) : '1');
-                              setEnforceSequence(Boolean(sequence.enforce));
-                              setPolicyTarget({
-                                uuid: s.uuid,
-                                title: s.title,
-                                scopeId: meta.survey.scopeId ?? s.scopeId ?? activeScopeId,
-                                scopeKind: meta.survey.scopeKind ?? s.scopeKind ?? 'organization',
-                              });
-                              setEditTarget(null);
-                              setActiveTab('builder');
-                            } catch (err) {
-                              showDialog('Could not load rules', (err as Error).message);
-                            }
-                          }}
-                        >
-                          <Text style={styles.cardActionSecondaryText}>Edit availability</Text>
-                        </Pressable>
-                      ) : null}
-                      <Pressable
                         style={styles.cardActionAirDrop}
                         onPress={async () => {
                           try {
@@ -1230,79 +1153,172 @@ export default function StudioScreen() {
                           <Text style={styles.cardActionSecondaryText}>✏️ Edit</Text>
                         </Pressable>
                       ) : null}
-                      {s.isActive && studioPort.exportResponsesCsv ? (
+                      <Pressable
+                        style={styles.cardActionSecondary}
+                        onPress={() => setOpenCardMenu((current) => (current === s.uuid ? null : s.uuid))}
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: openCardMenu === s.uuid }}
+                        accessibilityLabel={`More actions for ${s.title}`}
+                      >
+                        <Text style={styles.cardActionSecondaryText}>{openCardMenu === s.uuid ? 'Less ▴' : '⋯ More'}</Text>
+                      </Pressable>
+                      {openCardMenu === s.uuid ? (
+                        <View style={styles.cardOverflowMenu} accessibilityRole="menu">
                         <Pressable
                           style={styles.cardActionSecondary}
                           onPress={async () => {
                             try {
-                              const { filename, csv } = await studioPort.exportResponsesCsv!(s.uuid);
-                              await shareCsv(filename, csv);
+                              const meta = await transportPort.fetchSurveyMeta(s.uuid);
+                              setFormTitle(meta.survey.title);
+                              setFormDesc(meta.survey.description || '');
+                              setIsHmsam(meta.survey.is_hmsam);
+                              const access = (meta.features?.accessPolicy || {}) as Record<string, unknown>;
+                              setRequiresAccount(Boolean(access.requiresAccount));
+                              setRequiresOrganizationMembership(Boolean(access.organizationMembershipRequired));
+                              setAccessCodeRequired(Boolean(meta.features?.accessCodeRequired));
+                              setRepeatReward(isRepeatRewardStrategy(access.rewardStrategy) ? access.rewardStrategy : 'first_attempt_only');
+                              setMaxAttempts(access.maxAttempts != null ? String(access.maxAttempts) : '');
+                              setAllowRedo(access.maxAttempts == null ? Boolean(access.allowRedo) : Number(access.maxAttempts) > 1);
+                              setCooldownMinutes(access.cooldownMinutes != null ? String(access.cooldownMinutes) : '');
+                              setPrerequisiteIds(meta.survey.prerequisites || []);
+                              setPrerequisiteDelayMinutes(meta.survey.unlockDelayMs ? String(meta.survey.unlockDelayMs / 60_000) : '');
+                              setSequenceGroup(meta.survey.sequenceGroup || '');
+                              setSequenceOrder(meta.survey.sequenceOrder != null ? String(meta.survey.sequenceOrder) : '1');
+                              setEnforceSequence(Boolean(meta.survey.enforceSequence));
+                              setQuestions(
+                                meta.questions.map((q) => ({
+                                  text: q.text,
+                                  code: q.code,
+                                  type: (q.type as any) || 'likert',
+                                  construct: q.construct,
+                                  required: q.required,
+                                  ratingMax: q.ratingMax || 5,
+                                  ratingStyle: q.ratingStyle || 'likert',
+                                  sectionTitle: q.sectionTitle,
+                                  options: q.options ? q.options.map((opt) => opt.text) : [],
+                                })),
+                              );
+                              setEditTarget(null);
+                              setActiveTab('builder');
                             } catch (err) {
-                              showDialog('Export Error', describeStudioError(err));
-                            }
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Export responses for ${s.title} as CSV`}
-                        >
-                          <Text style={styles.cardActionSecondaryText}>📊 Export CSV</Text>
-                        </Pressable>
-                      ) : null}
-                      {studioPort.updateSurvey ? (
-                        <Pressable
-                          style={styles.cardActionSecondary}
-                          onPress={() => router.push(`/survey-theme?uuid=${encodeURIComponent(s.uuid)}` as never)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Edit theme for ${s.title}`}
-                        >
-                          <Text style={styles.cardActionSecondaryText}>🎨 Theme</Text>
-                        </Pressable>
-                      ) : null}
-                      {studioPort.updateSurveyFeatures ? (
-                        <Pressable
-                          style={styles.cardActionSecondary}
-                          onPress={() =>
-                            router.push(`/survey-features?uuid=${encodeURIComponent(s.uuid)}&title=${encodeURIComponent(s.title)}` as never)
-                          }
-                          accessibilityRole="button"
-                          accessibilityLabel={`Edit features for ${s.title}`}
-                        >
-                          <Text style={styles.cardActionSecondaryText}>✨ Features</Text>
-                        </Pressable>
-                      ) : null}
-                      {studioPort.deleteSurvey ? (
-                        <Pressable
-                          style={[styles.cardActionSecondary, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
-                          onPress={() => confirmDeleteSurvey(s.uuid, s.title, s.responsesCount)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Delete ${s.title}`}
-                        >
-                          <Text style={[styles.cardActionSecondaryText, { color: '#991B1B' }]}>🗑 Delete</Text>
-                        </Pressable>
-                      ) : null}
-                      {studioPort.togglePublish ? (
-                        <Pressable
-                          style={[
-                            styles.cardActionSecondary,
-                            { backgroundColor: s.isDraft ? '#F0FDF4' : '#FEF3C7', borderColor: s.isDraft ? '#86EFAC' : '#FDE68A' },
-                          ]}
-                          onPress={async () => {
-                            try {
-                              await studioPort.togglePublish!(s.uuid, !s.isDraft);
-                              await loadSurveys();
-                            } catch (err) {
-                              showDialog('Update Error', (err as Error).message);
+                              showDialog('Load Error', (err as Error).message);
                             }
                           }}
                         >
-                          <Text
-                            style={[
-                              styles.cardActionSecondaryText,
-                              { color: s.isDraft ? '#166534' : '#92400E' },
-                            ]}
+                          <Text style={styles.cardActionSecondaryText}>Clone into Scaffolder ⚡</Text>
+                        </Pressable>
+                        {s.isActive && studioPort.updateSurveyPolicy ? (
+                          <Pressable
+                            style={styles.cardActionSecondary}
+                            onPress={async () => {
+                              try {
+                                const meta = await transportPort.fetchSurveyMeta(s.uuid);
+                                const access = (meta.features?.accessPolicy || {}) as Record<string, unknown>;
+                                const prerequisites = (meta.features?.prerequisites || {}) as Record<string, unknown>;
+                                const sequence = (meta.features?.sequence || {}) as Record<string, unknown>;
+                                setRequiresAccount(Boolean(access.requiresAccount));
+                                setRequiresOrganizationMembership(Boolean(access.organizationMembershipRequired));
+                                setAccessCodeRequired(Boolean(meta.features?.accessCodeRequired));
+                                setRepeatReward(isRepeatRewardStrategy(access.rewardStrategy) ? access.rewardStrategy : 'first_attempt_only');
+                                setMaxAttempts(access.maxAttempts != null ? String(access.maxAttempts) : '');
+                                setAllowRedo(access.maxAttempts == null ? Boolean(access.allowRedo) : Number(access.maxAttempts) > 1);
+                                setCooldownMinutes(access.cooldownMinutes != null ? String(access.cooldownMinutes) : '');
+                                setPrerequisiteIds(Array.isArray(prerequisites.completedFormIds) ? prerequisites.completedFormIds.map(String) : []);
+                                setPrerequisiteDelayMinutes(prerequisites.unlockDelayMs ? String(Number(prerequisites.unlockDelayMs) / 60_000) : '');
+                                setSequenceGroup(typeof sequence.groupId === 'string' ? sequence.groupId : '');
+                                setSequenceOrder(sequence.order != null ? String(sequence.order) : '1');
+                                setEnforceSequence(Boolean(sequence.enforce));
+                                setPolicyTarget({
+                                  uuid: s.uuid,
+                                  title: s.title,
+                                  scopeId: meta.survey.scopeId ?? s.scopeId ?? activeScopeId,
+                                  scopeKind: meta.survey.scopeKind ?? s.scopeKind ?? 'organization',
+                                });
+                                setEditTarget(null);
+                                setActiveTab('builder');
+                              } catch (err) {
+                                showDialog('Could not load rules', (err as Error).message);
+                              }
+                            }}
                           >
-                            {s.isDraft ? '🌐 Make Public' : '🔒 Keep Private'}
-                          </Text>
-                        </Pressable>
+                            <Text style={styles.cardActionSecondaryText}>Edit availability</Text>
+                          </Pressable>
+                        ) : null}
+                        {s.isActive && studioPort.exportResponsesCsv ? (
+                          <Pressable
+                            style={styles.cardActionSecondary}
+                            onPress={async () => {
+                              try {
+                                const { filename, csv } = await studioPort.exportResponsesCsv!(s.uuid);
+                                await shareCsv(filename, csv);
+                              } catch (err) {
+                                showDialog('Export Error', describeStudioError(err));
+                              }
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Export responses for ${s.title} as CSV`}
+                          >
+                            <Text style={styles.cardActionSecondaryText}>📊 Export CSV</Text>
+                          </Pressable>
+                        ) : null}
+                        {studioPort.updateSurvey ? (
+                          <Pressable
+                            style={styles.cardActionSecondary}
+                            onPress={() => router.push(`/survey-theme?uuid=${encodeURIComponent(s.uuid)}` as never)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit theme for ${s.title}`}
+                          >
+                            <Text style={styles.cardActionSecondaryText}>🎨 Theme</Text>
+                          </Pressable>
+                        ) : null}
+                        {studioPort.updateSurveyFeatures ? (
+                          <Pressable
+                            style={styles.cardActionSecondary}
+                            onPress={() =>
+                              router.push(`/survey-features?uuid=${encodeURIComponent(s.uuid)}&title=${encodeURIComponent(s.title)}` as never)
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit features for ${s.title}`}
+                          >
+                            <Text style={styles.cardActionSecondaryText}>✨ Features</Text>
+                          </Pressable>
+                        ) : null}
+                        {studioPort.deleteSurvey ? (
+                          <Pressable
+                            style={[styles.cardActionSecondary, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
+                            onPress={() => confirmDeleteSurvey(s.uuid, s.title, s.responsesCount)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete ${s.title}`}
+                          >
+                            <Text style={[styles.cardActionSecondaryText, { color: '#991B1B' }]}>🗑 Delete</Text>
+                          </Pressable>
+                        ) : null}
+                        {studioPort.togglePublish ? (
+                          <Pressable
+                            style={[
+                              styles.cardActionSecondary,
+                              { backgroundColor: s.isDraft ? '#F0FDF4' : '#FEF3C7', borderColor: s.isDraft ? '#86EFAC' : '#FDE68A' },
+                            ]}
+                            onPress={async () => {
+                              try {
+                                await studioPort.togglePublish!(s.uuid, !s.isDraft);
+                                await loadSurveys();
+                              } catch (err) {
+                                showDialog('Update Error', (err as Error).message);
+                              }
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.cardActionSecondaryText,
+                                { color: s.isDraft ? '#166534' : '#92400E' },
+                              ]}
+                            >
+                              {s.isDraft ? '🌐 Make Public' : '🔒 Keep Private'}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        </View>
                       ) : null}
                     </View>
                     </View>
@@ -2709,6 +2725,15 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 11.5,
     fontWeight: '800',
+  },
+  cardOverflowMenu: {
+    flexBasis: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
   },
   cardActionSecondary: {
     flexGrow: 1,
