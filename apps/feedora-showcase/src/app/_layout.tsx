@@ -196,6 +196,8 @@ function FeedoraTabs() {
             ),
           }}
         />
+        {/* Account and settings screens: routable (deep links) but not shown as tabs. */}
+        <Tabs.Screen name="reset-password" options={{ href: null, title: 'Reset password' }} />
       </Tabs>
       <WelcomeScreen visible={isWelcomeOpen} onClose={closeWelcome} />
       <AccountDrawer

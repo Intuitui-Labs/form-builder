@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import type { UserRole } from '../domain/authTypes';
+import { router } from 'expo-router';
 import { store, useFeedora } from '../feedora';
 import { colors, radii, serifFont } from '../theme';
 
@@ -369,6 +370,18 @@ export function WelcomeScreen({ visible, onClose }: WelcomeScreenProps) {
                     autoComplete="current-password"
                     textContentType="password"
                   />
+                  <Pressable
+                    accessibilityRole="link"
+                    hitSlop={6}
+                    style={{ alignSelf: 'flex-end', paddingTop: 6 }}
+                    onPress={() => {
+                      onClose();
+                      const prefill = identity.includes('@') ? `?email=${encodeURIComponent(identity.trim())}` : '';
+                      router.push(`/reset-password${prefill}` as never);
+                    }}
+                  >
+                    <Text style={{ color: colors.primaryDeep, fontSize: 13, fontWeight: '600' }}>Forgot password?</Text>
+                  </Pressable>
                 </View>
 
                 <Pressable
