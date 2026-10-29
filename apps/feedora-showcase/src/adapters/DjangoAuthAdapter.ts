@@ -265,6 +265,13 @@ export class DjangoAuthAdapter implements IAuthPort {
     return this.currentUser;
   }
 
+  async signInWithGoogleIdToken(idToken: string, role: 'respondent' | 'creator' = 'respondent'): Promise<AuthUser> {
+    const data = await this.postJson('/api/v1/auth/google/', { idToken, persona: role });
+    this.currentUser = this.mapDjangoUser(data.user, role);
+    this.notify();
+    return this.currentUser;
+  }
+
   async updateProfile(changes: ProfileChanges): Promise<AuthUser> {
     const persona = this.currentUser?.role ?? 'respondent';
     const data = await this.postJson('/api/v1/auth/profile/', { persona, ...changes });

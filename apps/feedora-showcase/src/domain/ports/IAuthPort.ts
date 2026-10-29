@@ -49,6 +49,13 @@ export interface IAuthPort {
   /** Confirm the 6-digit code; resolves with the refreshed user. */
   confirmEmailVerification?(code: string): Promise<AuthUser>;
 
+  /**
+   * Exchange a Google ID token from the native Google Sign-In SDK for a Feedora
+   * session (POST /api/v1/auth/google/, M4). The SDK itself is not installed yet:
+   * it needs a dev build (not Expo Go) and the OAuth client IDs.
+   */
+  signInWithGoogleIdToken?(idToken: string, role?: 'respondent' | 'creator'): Promise<AuthUser>;
+
   /** Update the signed-in user's profile (allow-listed fields only). */
   updateProfile?(changes: ProfileChanges): Promise<AuthUser>;
 }
