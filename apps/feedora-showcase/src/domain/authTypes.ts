@@ -43,6 +43,8 @@ export interface AuthUser {
   website?: string;
   country?: string;
   createdAt?: string;
+  /** From the API's emailVerified flag; undefined when the backend does not report it. */
+  emailVerified?: boolean;
 }
 
 export interface SignUpRespondentInput {

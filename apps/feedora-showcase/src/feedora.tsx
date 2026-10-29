@@ -57,6 +57,8 @@ const { identity: authPort, dataExport: userDataExportPort } = selectAuthPorts(F
   django: () => Object.assign(new DjangoAuthAdapter(FEEDORA_REMOTE.baseUrl), { mode: 'django' as const }),
 });
 export const studioPort = new DjangoStudioAdapter(FEEDORA_REMOTE.baseUrl);
+/** Account self-service (reset, verify, profile, Google). Methods are optional per provider. */
+export const accountPort: import('./domain/ports/IAuthPort').AccountSelfServicePort = authPort;
 export const contributionPort = new FeedoraContributionAdapter(store);
 export const rewardPort = new FeedoraRewardAdapter(FEEDORA_FEATURES);
 export const progressPort = new FeedoraProgressAdapter();

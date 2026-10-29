@@ -6,7 +6,7 @@ import type {
   SignUpCreatorInput,
   SignUpRespondentInput,
 } from '../domain/authTypes';
-import type { IAuthPort, ProfileChanges } from '../domain/ports/IAuthPort';
+import type { IAuthPort, ProfileChanges, ProfileDetails } from '../domain/ports/IAuthPort';
 
 export class DjangoAuthAdapter implements IAuthPort {
   readonly mode: AuthMode = 'django';
@@ -81,6 +81,7 @@ export class DjangoAuthAdapter implements IAuthPort {
       country: org?.country || 'Sri Lanka',
       totalPoints: Number(raw.totalPoints || 0),
       createdAt: String(raw.createdAt || new Date().toISOString()),
+      emailVerified: typeof raw.emailVerified === 'boolean' ? raw.emailVerified : undefined,
     };
   }
 
@@ -270,6 +271,22 @@ export class DjangoAuthAdapter implements IAuthPort {
     this.currentUser = this.mapDjangoUser(data.user, role);
     this.notify();
     return this.currentUser;
+  }
+
+  async getProfile(): Promise<ProfileDetails> {
+    const persona = this.currentUser?.role ?? 'respondent';
+    const res = await this.fetchImpl(this.url(`/api/v1/auth/profile/?persona=${persona}`), {
+      method: 'GET',
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      const error = new Error(data?.error || `Could not load profile (HTTP ${res.status})`) as Error & { code?: string; status?: number };
+      error.code = data?.code;
+      error.status = res.status;
+      throw error;
+    }
+    return { persona: data.persona, profile: data.profile ?? {} };
   }
 
   async updateProfile(changes: ProfileChanges): Promise<AuthUser> {

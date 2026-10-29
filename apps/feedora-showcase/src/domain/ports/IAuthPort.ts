@@ -56,9 +56,29 @@ export interface IAuthPort {
    */
   signInWithGoogleIdToken?(idToken: string, role?: 'respondent' | 'creator'): Promise<AuthUser>;
 
+  /** Read the signed-in user's editable profile fields. */
+  getProfile?(): Promise<ProfileDetails>;
+
   /** Update the signed-in user's profile (allow-listed fields only). */
   updateProfile?(changes: ProfileChanges): Promise<AuthUser>;
 }
+
+export interface ProfileDetails {
+  readonly persona: 'respondent' | 'creator';
+  readonly profile: ProfileChanges;
+}
+
+/** The optional self-service subset of IAuthPort that account screens use. */
+export type AccountSelfServicePort = Pick<
+  IAuthPort,
+  | 'requestPasswordReset'
+  | 'confirmPasswordReset'
+  | 'requestEmailVerification'
+  | 'confirmEmailVerification'
+  | 'getProfile'
+  | 'updateProfile'
+  | 'signInWithGoogleIdToken'
+>;
 
 export interface ProfileChanges {
   readonly displayName?: string;
