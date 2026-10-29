@@ -14,6 +14,7 @@ import {
 import type { UserRole } from '../domain/authTypes';
 import { router } from 'expo-router';
 import { store, useFeedora } from '../feedora';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { colors, radii, serifFont } from '../theme';
 
 interface WelcomeScreenProps {
@@ -409,6 +410,15 @@ export function WelcomeScreen({ visible, onClose }: WelcomeScreenProps) {
                     </Text>
                   )}
                 </Pressable>
+                <GoogleSignInButton
+                  role={role}
+                  onError={setErrorMessage}
+                  onSignedIn={() => {
+                    setSuccessMessage('Signed in with Google.');
+                    refresh();
+                    setTimeout(onClose, 400);
+                  }}
+                />
 
               </View>
             ) : (
