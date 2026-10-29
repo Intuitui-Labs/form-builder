@@ -56,6 +56,24 @@ import {
 import { profileUserIdFromReceipt, recordRemoteSubmissionReceipt } from '../domain/recordRemoteSubmissionReceipt';
 import { FEEDORA_REMOTE, remoteEnabled } from '../config';
 import { pointsForAnswer } from '../domain/points';
+import { resolveSurveyTheme } from '../domain/surveyTheme';
+import {
+  completionPoints,
+  estimateQuestionPoints,
+  estimateSurveyPoints,
+  mascotMood,
+  questionPointsBadge,
+  questionTypesByField,
+  resolveFeatureDisplay,
+} from '../domain/surveyFeatureDisplay';
+import {
+  QuestionPointsBadge,
+  SurveyHeaderImage,
+  SurveyMascot,
+  SurveyProgressBar,
+  ThemedButton,
+  ThemedSurface,
+} from '../components/SurveyThemeKit';
 import { convertRemoteSurveyToSchema } from '../domain/surveySchemaConverter';
 import { colors, radii, sansFont, serifFont } from '../theme';
 import type { ConstructReport } from '../domain/ports/measurementTypes';
@@ -116,6 +134,13 @@ export default function SurveyScreen() {
   const [auditNotice, setAuditNotice] = useState<string | null>(null);
   const [unlockedBadge, setUnlockedBadge] = useState<BadgeDefinition | null>(null);
   const [voucherCopied, setVoucherCopied] = useState(false);
+  const [completionInfo, setCompletionInfo] = useState<{
+    synced: boolean;
+    serverPoints?: number | null;
+    variableBonus?: number | null;
+    bonusLabel?: string | null;
+    estimatedPoints?: number;
+  } | null>(null);
   const pendingSubmissionIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -136,6 +161,27 @@ export default function SurveyScreen() {
 
   const experimentVariant = activeSurveyMeta?.experiment?.variant ?? researchArm;
   const isGamified = experimentVariant === 'gamified';
+  // Remote surveys render their own theme and features (web respond.html parity);
+  // the bundled HMSAM fixture and AirDrop manifests keep the showcase defaults.
+  const usesSurveyFeatures = Boolean(activeSurveyMeta && !airDropSchema && remoteEnabled);
+  const surveyFeatures = usesSurveyFeatures ? activeSurveyMeta?.features : undefined;
+  const featureDisplay = useMemo(
+    () => resolveFeatureDisplay(surveyFeatures, experimentVariant),
+    [surveyFeatures, experimentVariant],
+  );
+  const surveyTheme = useMemo(
+    () => usesSurveyFeatures
+      ? resolveSurveyTheme(activeSurveyMeta?.survey, {
+          platform: Platform.OS === 'web' ? 'web' : Platform.OS === 'ios' ? 'ios' : 'android',
+          baseUrl: FEEDORA_REMOTE.baseUrl,
+        })
+      : null,
+    [usesSurveyFeatures, activeSurveyMeta],
+  );
+  const typesByField = useMemo(
+    () => questionTypesByField(usesSurveyFeatures ? activeSurveyMeta?.questions : undefined),
+    [usesSurveyFeatures, activeSurveyMeta],
+  );
 
   useEffect(() => {
     if (activeSurveyMeta?.survey.policyConfirmationRequired) {
@@ -406,7 +452,10 @@ export default function SurveyScreen() {
     });
 
     let earned = 0;
-    if (isGamified) {
+    if (isGamified && usesSurveyFeatures) {
+      // Estimate only (mirrors surveys/points.py); the server's pointsEarned replaces it on sync.
+      earned = estimateSurveyPoints(values as Record<string, unknown>, typesByField, surveyFeatures, experimentVariant);
+    } else if (isGamified) {
       for (const page of currentSchema.pages) {
         for (const field of page.fields) {
           const value = values[field.name];
@@ -414,6 +463,8 @@ export default function SurveyScreen() {
           earned += pointsForAnswer(FEEDORA_FEATURES, field.type, value);
         }
       }
+    }
+    if (isGamified) {
 
       // Check if this survey was already completed previously
       const isRepeatAttempt = isSurveyCompleted;
@@ -457,6 +508,7 @@ export default function SurveyScreen() {
     const scopeRef = activeSurveyMeta?.survey?.scope;
     const prevCompleted = profile?.surveysCompleted ?? 0;
     let finalEarned = earned;
+    setCompletionInfo(null);
     let recordedProfile: Awaited<ReturnType<typeof contributionPort.getProfile>> = null;
 
     if (remoteEnabled && !airDropSchema) {
@@ -516,6 +568,12 @@ export default function SurveyScreen() {
           });
           notifyDataChanged();
           finalEarned = result.pointsEarned ?? 0;
+          setCompletionInfo({
+            synced: true,
+            serverPoints: result.pointsEarned ?? 0,
+            variableBonus: result.variableBonus ?? 0,
+            bonusLabel: result.bonusLabel ?? null,
+          });
           let note = result.replayed
             ? 'Your saved response was confirmed by the research server.'
             : 'Response saved to the research server.';
@@ -529,6 +587,7 @@ export default function SurveyScreen() {
           await restoreAuthSession();
         } else {
           finalEarned = 0;
+          setCompletionInfo({ synced: false, estimatedPoints: earned });
           pendingSubmissionIdRef.current = submissionId;
           setSyncNote('Response saved on this device and waiting to sync. Points will appear after the server confirms it.');
         }
@@ -570,6 +629,7 @@ export default function SurveyScreen() {
         try {
           await enqueueIntent();
           finalEarned = 0;
+          setCompletionInfo({ synced: false, estimatedPoints: earned });
           pendingSubmissionIdRef.current = submissionId;
           setSyncNote('Response saved on this device and waiting to sync. Points will appear after the server confirms it.');
         } catch {
@@ -804,6 +864,9 @@ export default function SurveyScreen() {
 
   const liveEarnedPoints = useMemo(() => {
     if (!isGamified) return 0;
+    if (usesSurveyFeatures) {
+      return estimateSurveyPoints(formState.values as Record<string, unknown>, typesByField, surveyFeatures, experimentVariant);
+    }
     let earned = 0;
     for (const page of currentSchema.pages) {
       for (const field of page.fields) {
@@ -814,7 +877,7 @@ export default function SurveyScreen() {
       }
     }
     return earned;
-  }, [formState.values, currentSchema, isGamified]);
+  }, [formState.values, currentSchema, isGamified, usesSurveyFeatures, typesByField, surveyFeatures, experimentVariant]);
 
   const isQuiz = ['quiz', 'exam', 'assessment'].includes(String(currentSchema.kind ?? '').toLowerCase());
   const rubricFields = useMemo(
@@ -830,7 +893,19 @@ export default function SurveyScreen() {
     : currentSchema.assessment?.globalTimerSeconds
       ? assessmentState?.globalTimerRemainingSeconds
       : undefined;
-  const pointsEnabled = isGamified && (activeSurveyMeta?.features?.points?.enabled ?? FEEDORA_FEATURES.points.enabled);
+  const pointsEnabled = isGamified && (usesSurveyFeatures
+    ? featureDisplay.points.show
+    : (activeSurveyMeta?.features?.points?.enabled ?? FEEDORA_FEATURES.points.enabled));
+  const completionCopy = usesSurveyFeatures && completionInfo && isGamified
+    ? completionPoints({ display: featureDisplay, ...completionInfo })
+    : null;
+  const mascotEnabled = usesSurveyFeatures ? featureDisplay.mascot.enabled : Boolean(activeSurveyMeta?.features?.mascot?.enabled);
+  const voucher = usesSurveyFeatures
+    ? featureDisplay.voucher
+    : activeSurveyMeta?.features?.voucher?.enabled && activeSurveyMeta?.features?.voucher?.code
+      ? { code: String(activeSurveyMeta.features.voucher.code), discount: String(activeSurveyMeta.features.voucher.discount ?? '') }
+      : null;
+  const mascotPlacement = featureDisplay.mascot.position.startsWith('top') ? 'top' : 'bottom';
 
   return (
     <AppPage>
@@ -963,7 +1038,7 @@ export default function SurveyScreen() {
       )}
 
       {/* Main survey card */}
-      <Panel>
+      <Panel style={surveyTheme ? { backgroundColor: surveyTheme.background } : undefined}>
         {!submitted && hasRespondentDraft && !isSurveyCompleted ? (
           <Text style={styles.draftNotice}>Your saved draft was restored on this device. You can continue where you left off.</Text>
         ) : null}
@@ -1008,7 +1083,9 @@ export default function SurveyScreen() {
               </View>
             ) : (
               <>
-                {activeSurveyMeta?.features?.mascot?.enabled ? (
+                {mascotEnabled && usesSurveyFeatures ? (
+                  <SurveyMascot display={featureDisplay.mascot} mood="thanks" />
+                ) : mascotEnabled ? (
                   <View style={styles.mascotWrap}>
                     <Text style={styles.mascotAvatar}>🐱</Text>
                     <View style={styles.mascotBubble}>
@@ -1022,13 +1099,26 @@ export default function SurveyScreen() {
                 )}
 
                 <Text style={styles.completedTitle}>Response recorded</Text>
-                <Text style={styles.completedBody}>
-                  Thank you! You earned{' '}
-                  <Text style={{ fontWeight: '800', color: colors.ink }}>{totalEarned} voice points</Text>{' '}
-                  for this submission. Your responses were scored and added to this session's dataset.
-                </Text>
+                {completionCopy ? (
+                  <>
+                    {completionCopy.earned ? (
+                      <Text style={[styles.completedBody, { fontWeight: '800', color: colors.ink }]}>{completionCopy.earned}</Text>
+                    ) : null}
+                    {completionCopy.bonus ? <Text style={styles.completedBody}>{completionCopy.bonus}</Text> : null}
+                    {completionCopy.pending ? <Text style={styles.completedBody}>{completionCopy.pending}</Text> : null}
+                    {!completionCopy.earned && !completionCopy.pending ? (
+                      <Text style={styles.completedBody}>Thank you! Your response has been recorded.</Text>
+                    ) : null}
+                  </>
+                ) : (
+                  <Text style={styles.completedBody}>
+                    Thank you! You earned{' '}
+                    <Text style={{ fontWeight: '800', color: colors.ink }}>{totalEarned} voice points</Text>{' '}
+                    for this submission. Your responses were scored and added to this session's dataset.
+                  </Text>
+                )}
 
-                {unlockedBadge ? (
+                {unlockedBadge && (!usesSurveyFeatures || featureDisplay.badges.enabled) ? (
                   <View style={styles.badgeUnlockCard}>
                     <Text style={styles.badgeUnlockIcon}>{unlockedBadge.icon}</Text>
                     <View style={{ flex: 1, gap: 2 }}>
@@ -1040,35 +1130,39 @@ export default function SurveyScreen() {
                   </View>
                 ) : null}
 
-                {Boolean(activeSurveyMeta?.features?.voucher?.enabled && activeSurveyMeta?.features?.voucher?.code) && (
+                {voucher ? (
                   <View style={styles.voucherCard}>
                     <Text style={styles.voucherHeading}>🎁 SURVEY REWARD VOUCHER</Text>
                     <Text style={styles.voucherSub}>Here's your reward voucher!:</Text>
-                    <Text style={styles.voucherCode}>{String(activeSurveyMeta?.features?.voucher?.code || '')}</Text>
-                    {activeSurveyMeta?.features?.voucher?.discount ? (
+                    <Text style={styles.voucherCode} selectable>{voucher.code}</Text>
+                    {voucher.discount ? (
                       <Text style={styles.voucherDiscount}>
-                        {String(activeSurveyMeta.features.voucher.discount)}% discount
+                        {voucher.discount}% discount
                       </Text>
                     ) : null}
-                    <Pressable
-                      style={styles.voucherCopyBtn}
-                      onPress={() => {
-                        const code = String(activeSurveyMeta?.features?.voucher?.code || '');
-                        try {
-                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                            navigator.clipboard.writeText(code);
-                          }
-                        } catch {}
-                        setVoucherCopied(true);
-                        setTimeout(() => setVoucherCopied(false), 2500);
-                      }}
-                    >
-                      <Text style={styles.voucherCopyText}>
-                        {voucherCopied ? '✓ Copied to clipboard!' : 'Copy voucher code'}
-                      </Text>
-                    </Pressable>
+                    {typeof navigator !== 'undefined' && navigator.clipboard ? (
+                      <Pressable
+                        style={styles.voucherCopyBtn}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          navigator.clipboard.writeText(voucher.code).then(
+                            () => {
+                              setVoucherCopied(true);
+                              setTimeout(() => setVoucherCopied(false), 2500);
+                            },
+                            () => setVoucherCopied(false),
+                          );
+                        }}
+                      >
+                        <Text style={styles.voucherCopyText}>
+                          {voucherCopied ? '✓ Copied to clipboard!' : 'Copy voucher code'}
+                        </Text>
+                      </Pressable>
+                    ) : (
+                      <Text style={styles.voucherDiscount}>Press and hold the code to copy it.</Text>
+                    )}
                   </View>
-                )}
+                ) : null}
               </>
             )}
 
@@ -1147,8 +1241,14 @@ export default function SurveyScreen() {
           </View>
         ) : (
           <>
+            {surveyTheme ? <SurveyHeaderImage uri={surveyTheme.headerImageUri} /> : null}
             <View style={styles.meterHeader}>
-              <Text style={styles.surveyKindTitle}>
+              <Text
+                style={[
+                  styles.surveyKindTitle,
+                  surveyTheme && { color: surveyTheme.text, fontFamily: surveyTheme.headerFontFamily ?? serifFont },
+                ]}
+              >
                 {activeSurveyMeta
                   ? activeSurveyMeta.survey.is_hmsam
                     ? 'HMSAM Instrument'
@@ -1173,17 +1273,36 @@ export default function SurveyScreen() {
               streak={isQuiz && currentSchema.assessment?.streakBonusEnabled ? assessmentState?.currentStreak : undefined}
             />
 
+            {surveyTheme ? (
+              <SurveyProgressBar
+                display={featureDisplay.progress}
+                answered={progress.effortCompleted}
+                total={progress.effortTotal}
+                percent={progress.percentage}
+                theme={surveyTheme}
+              />
+            ) : null}
+            {usesSurveyFeatures && isGamified && mascotPlacement === 'top' ? (
+              <SurveyMascot display={featureDisplay.mascot} mood={mascotMood(progress.percentage, false)} />
+            ) : null}
+
             {currentPage?.title ? (
-              <Text style={styles.pageTitle}>{currentPage.title}</Text>
+              <Text style={[styles.pageTitle, surveyTheme && { color: surveyTheme.text, fontFamily: surveyTheme.questionFontFamily ?? sansFont }]}>{currentPage.title}</Text>
             ) : null}
             {currentPage?.description ? (
-              <Text style={styles.pageDesc}>{currentPage.description}</Text>
+              <Text style={[styles.pageDesc, surveyTheme && { color: surveyTheme.mutedText, fontFamily: surveyTheme.questionFontFamily ?? sansFont }]}>{currentPage.description}</Text>
             ) : null}
 
             <View style={styles.fieldsContainer}>
               {visibleFields.map((field) => (
+                <View key={field.name}>
+                {surveyTheme && pointsEnabled && !isQuiz ? (
+                  <QuestionPointsBadge
+                    text={questionPointsBadge(typesByField[field.name], surveyFeatures, featureDisplay)}
+                    theme={surveyTheme}
+                  />
+                ) : null}
                 <FieldControl
-                  key={field.name}
                   field={field}
                   value={formState.values[field.name]}
                   error={formState.errors[field.name as keyof Values]}
@@ -1194,7 +1313,10 @@ export default function SurveyScreen() {
                     manager.pruneHiddenFieldValues();
 
                     if (pointsEnabled && !isQuiz && (prev === undefined || prev === null || prev === '')) {
-                      const pts = pointsForAnswer(FEEDORA_FEATURES, field.type, val);
+                      const serverType = typesByField[field.name];
+                      const pts = usesSurveyFeatures
+                        ? serverType ? estimateQuestionPoints(serverType, surveyFeatures, typeof val === 'string' ? val : '') : 0
+                        : pointsForAnswer(FEEDORA_FEATURES, field.type, val);
                       if (pts > 0) {
                         setToast({ points: pts, label: `${field.label ?? field.name} answered (+${pts} pts)` });
                         if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -1203,8 +1325,13 @@ export default function SurveyScreen() {
                     }
                   }}
                 />
+                </View>
               ))}
             </View>
+
+            {usesSurveyFeatures && isGamified && mascotPlacement === 'bottom' ? (
+              <SurveyMascot display={featureDisplay.mascot} mood={mascotMood(progress.percentage, false)} />
+            ) : null}
 
             <View style={styles.navRow}>
               {!isCover && stepIndex > 0 ? (
@@ -1217,10 +1344,18 @@ export default function SurveyScreen() {
                 </View>
               ) : null}
               <View style={{ flex: 2 }}>
-                <ActionButton
-                  label={manager.isLastStep() ? 'Submit response' : isCover ? 'Start survey →' : 'Next →'}
-                  onPress={moveForward}
-                />
+                {surveyTheme ? (
+                  <ThemedButton
+                    theme={surveyTheme}
+                    label={manager.isLastStep() ? surveyTheme.submitLabel : isCover ? 'Start survey →' : 'Next →'}
+                    onPress={moveForward}
+                  />
+                ) : (
+                  <ActionButton
+                    label={manager.isLastStep() ? 'Submit response' : isCover ? 'Start survey →' : 'Next →'}
+                    onPress={moveForward}
+                  />
+                )}
               </View>
             </View>
           </>
