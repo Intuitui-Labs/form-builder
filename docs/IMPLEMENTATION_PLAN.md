@@ -81,6 +81,35 @@ Naveen supplies: Google Cloud OAuth client IDs (Web, iOS with URL scheme, Androi
 | M5.1 web Google link | Point the buttons at `/auth/google/login/` **only if** a SocialApp is configured. Otherwise hide them. Remove the dead `next=/set-role/...` (and the Apple link) | `templates/accounts/login.html`, `register_respondent.html` |
 | M5.2 LAN IP | Remove the hard-coded `DEV_MACHINE_LAN_IP` (`src/config.ts` l.14). Require `EXPO_PUBLIC_API_BASE_URL` or the Expo `hostUri`, and fail with a clear message otherwise | `src/config.ts` and callers of `getDevMachineLanIp` |
 
-## Progress
+## Progress (2026-10-29, local only, nothing pushed)
 
-The actual status lives in the final report and in `DECOUPLING_PLAN.md` §6.
+The API is on research branch `feat/native-parity-api`, stacked on `feat/response-guest-principal` (91e19f0 Step 1, ec15b21 Step 3). The app is on form-builder branch `feat/native-parity`. Each API slice passed the gate: full suite, `check`, `makemigrations --check`, and `check --deploy` with prod-like env (0 errors; W005/W021 left on purpose, since they are host decisions). Each app slice passed `tsc --noEmit` with no new errors (the 7 errors in `src/feedora.tsx` were already there).
+
+| Slice | Repo | SHA | Tests |
+|---|---|---|---|
+| M0.1 fail-closed settings, secrets from env | API | ac35a9c | 182 |
+| M0.2 stop tracking `staticfiles/` | API | 52428a6 | 182 |
+| M1.1 one points source | API | ad9b7a9 | 184 |
+| M1.2 profiles list memberships | API | 4cbf243 | 187 |
+| M1.3 X-Feedora-Client header, `Response.platform` choices | API | 11b6d22 | 192 |
+| M2.1 `surveys/<uuid>/edit/` (+theme) | API | 4e0fc07 | 201 |
+| M2.2 `surveys/<uuid>/delete/` | API | f238eaf | 204 |
+| M2.3 `surveys/<uuid>/features/` | API | bf7e6b2 | 209 |
+| M2.4 `auth/profile/` | API | 5e212ba | 212 |
+| M2.5 `auth/password/reset/` + `confirm/` | API | 44c5f93 | 217 |
+| M2.6 `auth/email/verify/request|confirm/`, `emailVerified` | API | cc1818a | 221 |
+| M4 `auth/google/` (flagged, mocked JWKS tests) | API | fff5225 | 235 |
+| M5.1 web Google button fixed and hidden until configured; Apple and `/set-role/` links removed | API | 1933642 | 237 |
+| docs (ARCHITECTURE, IMPLEMENTATION_PLAN) | app | 80717f8 | n/a |
+| M3.1 studio port: edit/delete/export | app | a3d01c1 | tsc |
+| M3.2 studio edit + delete UI | app | b1bd7ba | tsc |
+| M3.3 per-survey Export CSV | app | 82ff779 | tsc |
+| M3.4 checkbox/dropdown/date authoring | app | 04cacf6 | tsc |
+| M3.5 auth port: reset/verify/profile | app | 8f80bc8 | tsc |
+| M4 app: `signInWithGoogleIdToken` seam | app | c286423 | tsc |
+| M5.2 remove hard-coded LAN IP | app | bc4eb9e | tsc |
+
+Not done yet:
+- M3: screens for forgot-password, verify-email and profile editing (the adapter methods exist), a theme editor, a features editor, and sending `X-Feedora-Client` from the transport.
+- M4 app UI: needs `@react-native-google-signin/google-signin`, a dev build, and the OAuth client IDs.
+- `Access-Control-Expose-Headers: Content-Disposition`, so Expo web can read the server's CSV filename (the app falls back to a filename of its own).
