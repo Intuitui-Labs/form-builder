@@ -11,7 +11,25 @@ import Constants from 'expo-constants';
  * refers to the device itself. We provide automatic LAN fallback.
  */
 const DJANGO_PORT = 8000;
-const DEV_MACHINE_LAN_IP = '10.99.171.54'; // Local machine LAN address for physical phone / Expo Go
+/**
+ * Developer machine host for phones/emulators when Expo's hostUri is unavailable.
+ * Set EXPO_PUBLIC_DEV_MACHINE_IP (e.g. in .env.local) instead of editing code.
+ * Fallbacks: Android emulator's host alias 10.0.2.2, else loopback (iOS simulator).
+ */
+function devMachineHost(): string {
+  const fromEnv = typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_DEV_MACHINE_IP : undefined;
+  if (fromEnv) return fromEnv.trim();
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (hostUri) {
+    try {
+      const expoHost = new URL(`http://${hostUri}`).hostname;
+      if (expoHost) return expoHost;
+    } catch {
+      // ignore malformed hostUri
+    }
+  }
+  return Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1';
+}
 
 export function getDjangoBaseUrl(): string {
   if (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_BASE_URL) {
@@ -34,10 +52,7 @@ export function getDjangoBaseUrl(): string {
       // Fall through to the documented development-machine address.
     }
   }
-  if (Platform.OS === 'android') {
-    return `http://${DEV_MACHINE_LAN_IP}:${DJANGO_PORT}`;
-  }
-  return `http://${DEV_MACHINE_LAN_IP}:${DJANGO_PORT}`;
+  return `http://${devMachineHost()}:${DJANGO_PORT}`;
 }
 
 export const FEEDORA_REMOTE = {
@@ -51,7 +66,7 @@ export const FEEDORA_AUTH_PROVIDER = 'django' as const;
 export const remoteEnabled = FEEDORA_REMOTE.surveyUuid.length > 0;
 
 export function getDevMachineLanIp(): string {
-  return DEV_MACHINE_LAN_IP;
+  return devMachineHost();
 }
 
 export function getSharableSurveyUrl(accessCode: string, surveyUuid?: string): {
@@ -65,7 +80,7 @@ export function getSharableSurveyUrl(accessCode: string, surveyUuid?: string): {
     window.location.hostname !== 'localhost' &&
     window.location.hostname !== '127.0.0.1'
       ? window.location.hostname
-      : DEV_MACHINE_LAN_IP;
+      : devMachineHost();
   const port =
     typeof window !== 'undefined' && window.location?.port ? window.location.port : '8081';
   const cleanCode = encodeURIComponent(accessCode || 'HMSAM1');
