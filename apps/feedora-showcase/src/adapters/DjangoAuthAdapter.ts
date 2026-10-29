@@ -6,7 +6,7 @@ import type {
   SignUpCreatorInput,
   SignUpRespondentInput,
 } from '../domain/authTypes';
-import type { IAuthPort } from '../domain/ports/IAuthPort';
+import type { IAuthPort, ProfileChanges } from '../domain/ports/IAuthPort';
 
 export class DjangoAuthAdapter implements IAuthPort {
   readonly mode: AuthMode = 'django';
@@ -207,5 +207,69 @@ export class DjangoAuthAdapter implements IAuthPort {
       responseCount: 0,
       content: `-- Django API sync state: ${this.baseUrl}\n-- Current user: ${this.currentUser?.username || this.currentUser?.email || 'none'}`,
     };
+  }
+
+  // ── Account self-service (M2.4-M2.6) ───────────────────────────────────────
+
+  private async ensureCsrf(): Promise<Record<string, string>> {
+    if (!this.csrfToken) {
+      try {
+        const res = await this.fetchImpl(this.url('/api/v1/auth/me/'), { credentials: 'include' });
+        const data = await res.json();
+        this.csrfToken = data?.csrfToken ?? null;
+      } catch {
+        // The request below reports the real error.
+      }
+    }
+    return {
+      'Content-Type': 'application/json',
+      ...(this.csrfToken ? { 'X-CSRFToken': this.csrfToken } : {}),
+    };
+  }
+
+  private async postJson(path: string, body: unknown): Promise<any> {
+    const res = await this.fetchImpl(this.url(path), {
+      method: 'POST',
+      headers: await this.ensureCsrf(),
+      body: JSON.stringify(body ?? {}),
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => null);
+    if (data?.csrfToken) this.csrfToken = data.csrfToken;
+    if (!res.ok || !data?.ok) {
+      const error = new Error(data?.error || `Request failed with HTTP ${res.status}`) as Error & { code?: string; status?: number };
+      error.code = data?.code;
+      error.status = res.status;
+      throw error;
+    }
+    return data;
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.postJson('/api/v1/auth/password/reset/', { email: email.trim() });
+  }
+
+  async confirmPasswordReset(code: string, newPassword: string): Promise<void> {
+    await this.postJson('/api/v1/auth/password/reset/confirm/', { code: code.trim(), newPassword });
+  }
+
+  async requestEmailVerification(): Promise<{ alreadyVerified: boolean }> {
+    const data = await this.postJson('/api/v1/auth/email/verify/request/', {});
+    return { alreadyVerified: Boolean(data.emailVerified) && !data.sent };
+  }
+
+  async confirmEmailVerification(code: string): Promise<AuthUser> {
+    const data = await this.postJson('/api/v1/auth/email/verify/confirm/', { code: code.trim() });
+    this.currentUser = this.mapDjangoUser(data.user, this.currentUser?.role);
+    this.notify();
+    return this.currentUser;
+  }
+
+  async updateProfile(changes: ProfileChanges): Promise<AuthUser> {
+    const persona = this.currentUser?.role ?? 'respondent';
+    const data = await this.postJson('/api/v1/auth/profile/', { persona, ...changes });
+    this.currentUser = this.mapDjangoUser(data.user, persona);
+    this.notify();
+    return this.currentUser;
   }
 }
