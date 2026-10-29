@@ -46,6 +46,17 @@ export interface RemoteSurveyMeta {
     minScorePercent?: number;
     accessCodeRequired?: boolean;
     requiresAccount?: boolean;
+    /** Theme (web respond page parity); all optional, see domain/surveyTheme.ts. */
+    themeAccent?: string;
+    themeBg?: string;
+    submitLabel?: string;
+    btnColor?: string;
+    btnRadius?: number | string;
+    btnPadding?: string;
+    btnFontSize?: string;
+    qFont?: string;
+    headerFont?: string;
+    headerImageUrl?: string | null;
   };
   features: Partial<SurveyFeatures> & Record<string, any>;
   experiment?: {
