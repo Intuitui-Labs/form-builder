@@ -214,7 +214,15 @@ const QUESTION_TYPES = [
   { id: 'mcq', label: 'Multiple Choice', icon: '🔘' },
   { id: 'short', label: 'Short Text', icon: '✏️' },
   { id: 'open', label: 'Long Answer', icon: '📝' },
+  { id: 'checkbox', label: 'Checkboxes', icon: '☑️' },
+  { id: 'dropdown', label: 'Dropdown', icon: '🔽' },
+  { id: 'date', label: 'Date', icon: '📅' },
 ] as const;
+
+type StudioQuestionType = StudioQuestionPayload['type'];
+/** Types whose answers are picked from options (same list as the API's OPTION_TYPES). */
+const CHOICE_TYPES: readonly StudioQuestionType[] = ['mcq', 'checkbox', 'dropdown'];
+const isChoiceType = (type: StudioQuestionType) => CHOICE_TYPES.includes(type);
 
 interface StudioDialogButton {
   text: string;
@@ -595,12 +603,18 @@ export default function StudioScreen() {
   // ---------------------------------------------------------------------------
   // Question Deck Mutators
   // ---------------------------------------------------------------------------
-  const handleAddQuestion = (type: 'likert' | 'rating' | 'mcq' | 'short' | 'open') => {
+  const handleAddQuestion = (type: StudioQuestionType) => {
     const nextNum = questions.length + 1;
     const newQ: StudioQuestionPayload = {
       text:
         type === 'mcq'
           ? 'Which of the following describes your primary usage?'
+          : type === 'checkbox'
+            ? 'Which features do you use? (Select all that apply)'
+          : type === 'dropdown'
+            ? 'Which faculty are you in?'
+          : type === 'date'
+            ? 'When did you first use this system?'
           : type === 'short'
             ? 'What is your current department or field of study?'
             : type === 'open'
@@ -616,7 +630,7 @@ export default function StudioScreen() {
       sectionTitle: isHmsam ? 'Perceived Ease of Use' : 'General Questions',
       construct: isHmsam ? 'peou' : undefined,
       options:
-        type === 'mcq'
+        isChoiceType(type)
           ? ['Option 1', 'Option 2', 'Option 3']
           : undefined,
     };
@@ -740,8 +754,8 @@ export default function StudioScreen() {
         showDialog('Incomplete Question', `Question #${i + 1} is missing statement text.`);
         return;
       }
-      if (q.type === 'mcq' && (!q.options || q.options.length < 2)) {
-        showDialog('Incomplete MCQ', `Question #${i + 1} requires at least 2 choice options.`);
+      if (isChoiceType(q.type) && (!q.options || q.options.filter((o) => o.trim()).length < 2)) {
+        showDialog('Incomplete choices', `Question #${i + 1} requires at least 2 choice options.`);
         return;
       }
     }
@@ -1665,7 +1679,7 @@ export default function StudioScreen() {
                             handleUpdateQuestion(idx, {
                               type: qt.id,
                               options:
-                                qt.id === 'mcq' && (!q.options || q.options.length === 0)
+                                isChoiceType(qt.id) && (!q.options || q.options.length === 0)
                                   ? ['Option 1', 'Option 2', 'Option 3']
                                   : q.options,
                             })
@@ -1755,8 +1769,8 @@ export default function StudioScreen() {
                     </View>
                   )}
 
-                  {/* MCQ Choices Editor */}
-                  {q.type === 'mcq' && (
+                  {/* Choice Options Editor (multiple choice, checkboxes, dropdown) */}
+                  {isChoiceType(q.type) && (
                     <View style={styles.subConfigBox}>
                       <View style={styles.mcqHeaderRow}>
                         <Text style={styles.subConfigTitle}>
