@@ -108,8 +108,18 @@ The API is on research branch `feat/native-parity-api`, stacked on `feat/respons
 | M3.5 auth port: reset/verify/profile | app | 8f80bc8 | tsc |
 | M4 app: `signInWithGoogleIdToken` seam | app | c286423 | tsc |
 | M5.2 remove hard-coded LAN IP | app | bc4eb9e | tsc |
+| S0 account self-service foundation (emailVerified, getProfile, accountPort, form kit) | app | 5cebe9c | tsc + vitest 567 |
+| S1 forgot password / reset screen (`/reset-password`, deep link) | app | ee48b9a | tsc + vitest 567 |
+| S2 verify e-mail screen + non-blocking banner (`/verify-email`) | app | cd4448f | tsc + vitest 567 |
+| S3 edit profile, creator + respondent (`/profile`) | app | 864f452 | tsc + vitest 567 |
+| S4 survey theme editor (`/survey-theme`) | app | 4647cea | tsc + vitest 567 |
+| S5 add-features editor (`/survey-features`) | app | 7b6f567 | tsc + vitest 570 |
+| S6 native Google sign-in button, flagged (package 16.1.5, `app.config.js`) | app | aceef4f | tsc + vitest 570 + expo export web/android |
+
+App gate for S0-S6: `tsc --noEmit` shows only the 7 errors already in `src/feedora.tsx`. Root vitest: 570 pass. The two failing files (`showcase-domains`, `showcase-hotspots-and-diversity`) failed the same way before these changes: `apps/showcase-latest` imports `@intuitui-labs/form-builder-engine/ai`, which cannot be resolved. No server changes were needed for S0-S6.
 
 Not done yet:
-- M3: screens for forgot-password, verify-email and profile editing (the adapter methods exist), a theme editor, a features editor, and sending `X-Feedora-Client` from the transport.
-- M4 app UI: needs `@react-native-google-signin/google-signin`, a dev build, and the OAuth client IDs.
+- Uploading a header image in the native theme editor (needs expo-image-picker and a native rebuild). It can be removed in the app; uploads stay on the web builder.
+- Whether the native survey runner should apply the survey theme and features (today the web respond page does).
+- Sending `X-Feedora-Client` from the transport.
 - `Access-Control-Expose-Headers: Content-Disposition`, so Expo web can read the server's CSV filename (the app falls back to a filename of its own).
