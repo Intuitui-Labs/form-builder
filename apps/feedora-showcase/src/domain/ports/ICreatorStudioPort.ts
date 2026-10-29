@@ -15,6 +15,8 @@ export interface StudioSurvey {
 }
 
 export interface StudioQuestionPayload {
+  /** Server id when editing an existing question (ignored by create). */
+  readonly id?: number;
   readonly text: string;
   readonly code?: string;
   readonly type: 'likert' | 'mcq' | 'checkbox' | 'dropdown' | 'short' | 'open' | 'rating' | 'date';

@@ -44,6 +44,7 @@ import type {
   StudioSurvey,
 } from '../domain/ports/ICreatorStudioPort';
 import type { RemoteSurveyMeta } from '../domain/ports/transportTypes';
+import { StudioApiError, type EditableSurvey } from '../domain/ports/ICreatorStudioPort';
 import { getSharableSurveyUrl } from '../config';
 import { NativeQrView } from '../components/NativeQrView';
 import { LegendList } from '@legendapp/list/react-native';
@@ -268,6 +269,7 @@ export default function StudioScreen() {
     scopeId: string;
     scopeKind: 'organization' | 'platform';
   } | null>(null);
+  const [editTarget, setEditTarget] = useState<{ uuid: string; title: string; responseCount: number } | null>(null);
   const [publishSuccess, setPublishSuccess] = useState<{
     uuid: string;
     accessCode: string;
@@ -375,6 +377,8 @@ export default function StudioScreen() {
   }, []);
 
   useEffect(() => {
+    // Editing a live survey must not overwrite the local new-survey draft.
+    if (editTarget) return;
     const timer = setTimeout(() => {
       const payload = JSON.stringify({
         formTitle,
@@ -400,7 +404,7 @@ export default function StudioScreen() {
       });
     }, 600);
     return () => clearTimeout(timer);
-  }, [formTitle, formDesc, isHmsam, questions, requiresAccount, requiresOrganizationMembership, accessCodeRequired, allowRedo, repeatReward, maxAttempts, cooldownMinutes, prerequisiteIds, prerequisiteDelayMinutes, sequenceGroup, sequenceOrder, enforceSequence]);
+  }, [editTarget, formTitle, formDesc, isHmsam, questions, requiresAccount, requiresOrganizationMembership, accessCodeRequired, allowRedo, repeatReward, maxAttempts, cooldownMinutes, prerequisiteIds, prerequisiteDelayMinutes, sequenceGroup, sequenceOrder, enforceSequence]);
 
   // ---------------------------------------------------------------------------
   // Load existing Django fleet surveys
@@ -416,6 +420,104 @@ export default function StudioScreen() {
       setLoadingSurveys(false);
     }
   }, [studioPort]);
+
+  const describeStudioError = (err: unknown): string => {
+    if (err instanceof StudioApiError) {
+      switch (err.code) {
+        case 'survey_has_responses':
+          return 'This survey already has responses, so it cannot be deleted. Use "Keep Private" to take it offline instead.';
+        case 'question_has_answers':
+          return 'A question that already has answers cannot be removed or change type. Keep it, or unpublish the survey.';
+        case 'option_has_answers':
+          return 'A choice that respondents already picked cannot be removed. Keep the option, or reword it.';
+        default:
+          return err.message;
+      }
+    }
+    return (err as Error)?.message ?? 'Something went wrong.';
+  };
+
+  const startEditingSurvey = async (uuid: string) => {
+    if (!studioPort.getSurveyForEdit) return;
+    try {
+      const survey: EditableSurvey = await studioPort.getSurveyForEdit(uuid);
+      setPolicyTarget(null);
+      setPublishSuccess(null);
+      setFormTitle(survey.title);
+      setFormDesc(survey.description ?? '');
+      setIsHmsam(Boolean(survey.isHmsam));
+      setQuestions(
+        survey.questions.map((q) => ({
+          id: q.id,
+          text: q.text,
+          code: q.code,
+          type: q.type,
+          construct: q.construct,
+          required: q.required,
+          ratingMax: q.ratingMax || 5,
+          ratingStyle: q.ratingStyle || 'stars',
+          sectionTitle: q.sectionTitle,
+          options: q.options.map((option) => option.text),
+        })),
+      );
+      setEditTarget({ uuid: survey.uuid, title: survey.title, responseCount: survey.responseCount });
+      setActiveTab('builder');
+    } catch (err) {
+      showDialog('Could not open survey', describeStudioError(err));
+    }
+  };
+
+  const cancelEditing = async () => {
+    setEditTarget(null);
+    setActiveTab('surveys');
+  };
+
+  const handleSaveEdits = async () => {
+    if (!editTarget || !studioPort.updateSurvey) return;
+    if (!formTitle.trim()) {
+      showDialog('Required Field', 'Please provide an instrument title.');
+      return;
+    }
+    setPublishing(true);
+    try {
+      await studioPort.updateSurvey(editTarget.uuid, {
+        title: formTitle.trim(),
+        description: formDesc.trim(),
+        questions: questions.map((q) => ({ ...q, options: (q.options ?? []).map((text) => ({ text })) })),
+      });
+      setEditTarget(null);
+      await loadSurveys();
+      setActiveTab('surveys');
+      showDialog('Survey saved', 'Your changes are live for new respondents.');
+    } catch (err) {
+      showDialog('Could not save survey', describeStudioError(err));
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const confirmDeleteSurvey = (uuid: string, title: string, responsesCount: number) => {
+    if (!studioPort.deleteSurvey) return;
+    if (responsesCount > 0) {
+      showDialog('Cannot delete', `"${title}" already has ${responsesCount} response(s). Use "Keep Private" to take it offline instead.`);
+      return;
+    }
+    showDialog('Delete survey?', `"${title}" will be removed permanently.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await studioPort.deleteSurvey!(uuid);
+            await loadSurveys();
+          } catch (err) {
+            showDialog('Could not delete survey', describeStudioError(err));
+          }
+        },
+      },
+    ]);
+  };
 
   const handleSaveSurveyPolicy = async () => {
     if (!policyTarget || !studioPort.updateSurveyPolicy) return;
@@ -1044,6 +1146,7 @@ export default function StudioScreen() {
                                 options: q.options ? q.options.map((opt) => opt.text) : [],
                               })),
                             );
+                            setEditTarget(null);
                             setActiveTab('builder');
                           } catch (err) {
                             showDialog('Load Error', (err as Error).message);
@@ -1079,6 +1182,7 @@ export default function StudioScreen() {
                                 scopeId: meta.survey.scopeId ?? s.scopeId ?? activeScopeId,
                                 scopeKind: meta.survey.scopeKind ?? s.scopeKind ?? 'organization',
                               });
+                              setEditTarget(null);
                               setActiveTab('builder');
                             } catch (err) {
                               showDialog('Could not load rules', (err as Error).message);
@@ -1101,6 +1205,26 @@ export default function StudioScreen() {
                       >
                         <Text style={styles.cardActionAirDropText}>📲 QR & Share</Text>
                       </Pressable>
+                      {studioPort.getSurveyForEdit ? (
+                        <Pressable
+                          style={styles.cardActionSecondary}
+                          onPress={() => startEditingSurvey(s.uuid)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit ${s.title}`}
+                        >
+                          <Text style={styles.cardActionSecondaryText}>✏️ Edit</Text>
+                        </Pressable>
+                      ) : null}
+                      {studioPort.deleteSurvey ? (
+                        <Pressable
+                          style={[styles.cardActionSecondary, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
+                          onPress={() => confirmDeleteSurvey(s.uuid, s.title, s.responsesCount)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete ${s.title}`}
+                        >
+                          <Text style={[styles.cardActionSecondaryText, { color: '#991B1B' }]}>🗑 Delete</Text>
+                        </Pressable>
+                      ) : null}
                       {studioPort.togglePublish ? (
                         <Pressable
                           style={[
@@ -1138,6 +1262,20 @@ export default function StudioScreen() {
         {/* TAB 2: FORM SCAFFOLDER & BUILDER */}
         {activeTab === 'builder' && (
           <View style={styles.section}>
+            {editTarget && !policyTarget ? (
+              <View style={styles.policyEditNotice}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.policyEditTitle}>Editing survey</Text>
+                  <Text style={styles.policyEditSubtitle} numberOfLines={2}>
+                    {editTarget.title}
+                    {editTarget.responseCount > 0 ? ` · ${editTarget.responseCount} response(s): answered questions are locked` : ''}
+                  </Text>
+                </View>
+                <Pressable onPress={cancelEditing} accessibilityRole="button" accessibilityLabel="Cancel editing survey">
+                  <Text style={styles.policyEditCancel}>Cancel</Text>
+                </Pressable>
+              </View>
+            ) : null}
             {policyTarget ? (
               <View style={styles.policyEditNotice}>
                 <View style={{ flex: 1 }}>
@@ -1690,7 +1828,16 @@ export default function StudioScreen() {
                 <Text style={styles.previewBtnText}>👁️ Test-Drive in Engine Runner</Text>
               </Pressable> : null}
 
-              {!policyTarget ? <Pressable
+              {editTarget && !policyTarget ? (
+                <Pressable
+                  style={[styles.publishBtn, publishing && styles.publishBtnDisabled]}
+                  onPress={handleSaveEdits}
+                  disabled={publishing}
+                >
+                  {publishing ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Text style={styles.publishBtnText}>Save changes</Text>}
+                </Pressable>
+              ) : null}
+              {!policyTarget && !editTarget ? <Pressable
                 style={[styles.publishBtn, publishing && styles.publishBtnDisabled]}
                 onPress={() => handlePublishSurvey(false)}
                 disabled={publishing}
@@ -1704,7 +1851,7 @@ export default function StudioScreen() {
                 )}
               </Pressable> : null}
 
-              {!policyTarget ? <Pressable
+              {!policyTarget && !editTarget ? <Pressable
                 style={styles.saveDraftBtn}
                 onPress={() => handlePublishSurvey(true)}
                 disabled={publishing}
