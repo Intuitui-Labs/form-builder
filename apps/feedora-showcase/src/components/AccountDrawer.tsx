@@ -11,6 +11,7 @@ import {
 import { LegendList } from '@legendapp/list/react-native';
 import type { ExportDataPayload } from '../domain/authTypes';
 import { standingFor } from '../domain/levels';
+import { router } from 'expo-router';
 import { store, useFeedora } from '../feedora';
 import { FEEDORA_REMOTE } from '../config';
 import type { SubmissionHistoryRecord } from '../domain/ports/IEntityStore';
@@ -461,6 +462,31 @@ export function AccountDrawer({ visible, onClose, onOpenAuth }: AccountDrawerPro
                     </View>
                   </View>
                 )}
+
+                <View style={styles.actionRow}>
+                  <Pressable
+                    style={styles.switchAccountBtn}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      onClose();
+                      router.push('/profile' as never);
+                    }}
+                  >
+                    <Text style={styles.switchAccountText}>Edit profile</Text>
+                  </Pressable>
+                  {authUser.emailVerified === false ? (
+                    <Pressable
+                      style={styles.switchAccountBtn}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        onClose();
+                        router.push('/verify-email' as never);
+                      }}
+                    >
+                      <Text style={styles.switchAccountText}>Verify e-mail</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
 
                 <View style={styles.actionRow}>
                   <Pressable
