@@ -1257,6 +1257,18 @@ export default function StudioScreen() {
                           <Text style={styles.cardActionSecondaryText}>🎨 Theme</Text>
                         </Pressable>
                       ) : null}
+                      {studioPort.updateSurveyFeatures ? (
+                        <Pressable
+                          style={styles.cardActionSecondary}
+                          onPress={() =>
+                            router.push(`/survey-features?uuid=${encodeURIComponent(s.uuid)}&title=${encodeURIComponent(s.title)}` as never)
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit features for ${s.title}`}
+                        >
+                          <Text style={styles.cardActionSecondaryText}>✨ Features</Text>
+                        </Pressable>
+                      ) : null}
                       {studioPort.deleteSurvey ? (
                         <Pressable
                           style={[styles.cardActionSecondary, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}

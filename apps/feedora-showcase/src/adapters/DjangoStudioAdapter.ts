@@ -4,6 +4,7 @@ import {
   type EditableSurvey,
   type ICreatorStudioPort,
   type StudioSurvey,
+  type SurveyFeatureState,
   type UpdateSurveyPayload,
 } from '../domain/ports/ICreatorStudioPort';
 
@@ -186,6 +187,20 @@ export class DjangoStudioAdapter implements ICreatorStudioPort {
       { method: 'POST', headers: await this.mutationHeaders(), body: '{}' },
       'Failed to delete survey',
     );
+  }
+
+  async getSurveyFeatures(uuid: string): Promise<SurveyFeatureState> {
+    const data = await this.json(`/api/v1/surveys/${uuid}/features/`, { method: 'GET' }, 'Failed to load survey features');
+    return { uuid: data.uuid, features: data.features ?? {}, isDraft: Boolean(data.isDraft), isActive: Boolean(data.isActive) };
+  }
+
+  async updateSurveyFeatures(uuid: string, features: Record<string, unknown>): Promise<SurveyFeatureState> {
+    const data = await this.json(
+      `/api/v1/surveys/${uuid}/features/`,
+      { method: 'POST', headers: await this.mutationHeaders(), body: JSON.stringify({ action: 'save', features }) },
+      'Failed to save survey features',
+    );
+    return { uuid: data.uuid, features: data.features ?? {}, isDraft: Boolean(data.isDraft), isActive: Boolean(data.isActive) };
   }
 
   async exportResponsesCsv(uuid: string): Promise<{ filename: string; csv: string }> {

@@ -97,6 +97,15 @@ export interface UpdateSurveyPayload {
   readonly questions?: EditableQuestion[];
 }
 
+/** Gamification and display features (mascot, progress, points, badges, voucher, …). */
+export interface SurveyFeatureState {
+  readonly uuid: string;
+  /** The full features object; unknown and policy keys must be sent back unchanged. */
+  readonly features: Record<string, unknown>;
+  readonly isDraft: boolean;
+  readonly isActive: boolean;
+}
+
 /** Error raised by studio calls; `code` mirrors the API's machine-readable code (e.g. survey_has_responses). */
 export class StudioApiError extends Error {
   constructor(
@@ -133,6 +142,10 @@ export interface ICreatorStudioPort {
   getSurveyForEdit?(uuid: string): Promise<EditableSurvey>;
   updateSurvey?(uuid: string, payload: UpdateSurveyPayload): Promise<EditableSurvey>;
   deleteSurvey?(uuid: string): Promise<void>;
+  /** Read the survey's display/gamification features (GET surveys/<uuid>/features/). */
+  getSurveyFeatures?(uuid: string): Promise<SurveyFeatureState>;
+  /** Save features; participation rules are refused here (409 policy_editor_required). */
+  updateSurveyFeatures?(uuid: string, features: Record<string, unknown>): Promise<SurveyFeatureState>;
   /** Pseudonymised CSV of an active survey's responses. */
   exportResponsesCsv?(uuid: string): Promise<{ filename: string; csv: string }>;
 }

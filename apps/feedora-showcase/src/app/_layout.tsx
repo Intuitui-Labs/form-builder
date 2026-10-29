@@ -203,6 +203,7 @@ function FeedoraTabs() {
         <Tabs.Screen name="verify-email" options={{ href: null, title: 'Verify e-mail' }} />
         <Tabs.Screen name="profile" options={{ href: null, title: 'Edit profile' }} />
         <Tabs.Screen name="survey-theme" options={{ href: null, title: 'Survey theme' }} />
+        <Tabs.Screen name="survey-features" options={{ href: null, title: 'Survey features' }} />
       </Tabs>
       <WelcomeScreen visible={isWelcomeOpen} onClose={closeWelcome} />
       <AccountDrawer
