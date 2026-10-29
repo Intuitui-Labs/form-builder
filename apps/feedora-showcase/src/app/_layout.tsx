@@ -4,6 +4,7 @@ import { Tabs, router, usePathname, type ErrorBoundaryProps } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons';
 import { FeedoraProvider, useFeedora } from '../feedora';
 import { OfflineSyncBanner } from '../components/OfflineSyncBanner';
+import { EmailVerifyBanner } from '../components/EmailVerifyBanner';
 import { WelcomeScreen } from '../components/WelcomeScreen';
 import { AccountDrawer } from '../components/AccountDrawer';
 import { colors, sansFont, serifFont } from '../theme';
@@ -41,6 +42,7 @@ function FeedoraTabs() {
       <View style={Platform.OS === 'web' ? styles.webAppFrame : styles.nativeAppFrame}>
       {/* Offline Connectivity & Outbox Sync Banner */}
       <OfflineSyncBanner />
+      <EmailVerifyBanner />
 
       {/* Banner when Creator is previewing as Respondent */}
       {isCreatorPreviewingRespondent && (
@@ -198,6 +200,7 @@ function FeedoraTabs() {
         />
         {/* Account and settings screens: routable (deep links) but not shown as tabs. */}
         <Tabs.Screen name="reset-password" options={{ href: null, title: 'Reset password' }} />
+        <Tabs.Screen name="verify-email" options={{ href: null, title: 'Verify e-mail' }} />
       </Tabs>
       <WelcomeScreen visible={isWelcomeOpen} onClose={closeWelcome} />
       <AccountDrawer
