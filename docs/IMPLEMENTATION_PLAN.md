@@ -115,11 +115,19 @@ The API is on research branch `feat/native-parity-api`, stacked on `feat/respons
 | S4 survey theme editor (`/survey-theme`) | app | 4647cea | tsc + vitest 567 |
 | S5 add-features editor (`/survey-features`) | app | 7b6f567 | tsc + vitest 570 |
 | S6 native Google sign-in button, flagged (package 16.1.5, `app.config.js`) | app | aceef4f | tsc + vitest 570 + expo export web/android |
+| R0 survey meta adds `btnPadding`, `btnFontSize`, `headerImageUrl`; new `GET surveys/<uuid>/header-image/` | server (feat/native-parity-api) | 861aa39 | full suite 241 OK + check + makemigrations --check + check --deploy |
+| R1 survey theme resolution + contrast guard (`domain/surveyTheme.ts`) | app | 32b47ad | tsc + vitest 577 |
+| R2 survey feature display logic (`domain/surveyFeatureDisplay.ts`) | app | ac14221 | tsc + vitest 587 |
+| R3 survey runner renders theme and features | app | 7edf5d3 | tsc + vitest 587 + expo export web/android |
+| R4 Studio survey cards: secondary actions in a "More" menu | app | 45c26f4 | tsc + vitest 587 + expo export web/android |
 
 App gate for S0-S6: `tsc --noEmit` shows only the 7 errors already in `src/feedora.tsx`. Root vitest: 570 pass. The two failing files (`showcase-domains`, `showcase-hotspots-and-diversity`) failed the same way before these changes: `apps/showcase-latest` imports `@intuitui-labs/form-builder-engine/ai`, which cannot be resolved. No server changes were needed for S0-S6.
 
+R0-R4 (survey theme and features in the native runner): remote surveys use their background, fonts (mapped to system serif/sans/mono on native), header image, themed Next/Submit button, progress bar, mascot, per-question points badges, badges and voucher, following `respond.html` and `thank_you.html`. Points shown during the survey are an estimate that mirrors `surveys/points.py`. The completion screen shows the server's `pointsEarned` (and any variable bonus), or a pending estimate while the submit is queued. All of it reads from the cached survey meta, so it works offline; the outbox path is unchanged. The bundled HMSAM fixture and AirDrop manifests keep the showcase look.
+
 Not done yet:
 - Uploading a header image in the native theme editor (needs expo-image-picker and a native rebuild). It can be removed in the app; uploads stay on the web builder.
-- Whether the native survey runner should apply the survey theme and features (today the web respond page does).
+- Native runner: the mascot uses emoji rather than the web PNGs, question fonts only reach page titles (FieldControl has no font prop), there is no "leave survey?" modal, and gradient/striped progress bars are approximated without a gradient module.
+- Web and server disagree on points when `features.points` is absent: the server awards default points, but the web page (and now the native runner) hides the per-question badges unless points are explicitly enabled.
 - Sending `X-Feedora-Client` from the transport.
 - `Access-Control-Expose-Headers: Content-Disposition`, so Expo web can read the server's CSV filename (the app falls back to a filename of its own).
