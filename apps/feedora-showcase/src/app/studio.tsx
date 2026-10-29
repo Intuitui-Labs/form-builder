@@ -1247,6 +1247,16 @@ export default function StudioScreen() {
                           <Text style={styles.cardActionSecondaryText}>📊 Export CSV</Text>
                         </Pressable>
                       ) : null}
+                      {studioPort.updateSurvey ? (
+                        <Pressable
+                          style={styles.cardActionSecondary}
+                          onPress={() => router.push(`/survey-theme?uuid=${encodeURIComponent(s.uuid)}` as never)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit theme for ${s.title}`}
+                        >
+                          <Text style={styles.cardActionSecondaryText}>🎨 Theme</Text>
+                        </Pressable>
+                      ) : null}
                       {studioPort.deleteSurvey ? (
                         <Pressable
                           style={[styles.cardActionSecondary, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
