@@ -46,6 +46,7 @@ import type {
 import type { RemoteSurveyMeta } from '../domain/ports/transportTypes';
 import { StudioApiError, type EditableSurvey } from '../domain/ports/ICreatorStudioPort';
 import { getSharableSurveyUrl } from '../config';
+import { shareCsv } from '../utils/shareCsv';
 import { NativeQrView } from '../components/NativeQrView';
 import { LegendList } from '@legendapp/list/react-native';
 import { colors, radii, serifFont } from '../theme';
@@ -1213,6 +1214,23 @@ export default function StudioScreen() {
                           accessibilityLabel={`Edit ${s.title}`}
                         >
                           <Text style={styles.cardActionSecondaryText}>✏️ Edit</Text>
+                        </Pressable>
+                      ) : null}
+                      {s.isActive && studioPort.exportResponsesCsv ? (
+                        <Pressable
+                          style={styles.cardActionSecondary}
+                          onPress={async () => {
+                            try {
+                              const { filename, csv } = await studioPort.exportResponsesCsv!(s.uuid);
+                              await shareCsv(filename, csv);
+                            } catch (err) {
+                              showDialog('Export Error', describeStudioError(err));
+                            }
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Export responses for ${s.title} as CSV`}
+                        >
+                          <Text style={styles.cardActionSecondaryText}>📊 Export CSV</Text>
                         </Pressable>
                       ) : null}
                       {studioPort.deleteSurvey ? (
