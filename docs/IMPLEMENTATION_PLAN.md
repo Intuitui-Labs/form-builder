@@ -120,6 +120,9 @@ The API is on research branch `feat/native-parity-api`, stacked on `feat/respons
 | R2 survey feature display logic (`domain/surveyFeatureDisplay.ts`) | app | ac14221 | tsc + vitest 587 |
 | R3 survey runner renders theme and features | app | 7edf5d3 | tsc + vitest 587 + expo export web/android |
 | R4 Studio survey cards: secondary actions in a "More" menu | app | 45c26f4 | tsc + vitest 587 + expo export web/android |
+| RW1 rewards ledger in shadow mode: append-only `RewardTransaction`, dual-write from web + API submit, backfill, `reconcile_rewards` (see `docs/REWARDS_ARCHITECTURE.md` §12) | server (feat/native-parity-api) | 221fc44 | full suite 261 OK + makemigrations --check + check --deploy (W005/W021 only) |
+| V1 voucher codes out of public survey details; code only in the submit receipt (`voucher`) and web completion page | server (feat/native-parity-api) | 62cbbe5 | full suite 268 OK + makemigrations --check + check --deploy (W005/W021 only) |
+| V2 completion screen reads the voucher from the receipt; queued submits show it once synced | app | 4f7259b | vitest 593 (2 known import-resolution failures) + tsc (no new errors) |
 
 App gate for S0-S6: `tsc --noEmit` shows only the 7 errors already in `src/feedora.tsx`. Root vitest: 570 pass. The two failing files (`showcase-domains`, `showcase-hotspots-and-diversity`) failed the same way before these changes: `apps/showcase-latest` imports `@intuitui-labs/form-builder-engine/ai`, which cannot be resolved. No server changes were needed for S0-S6.
 
