@@ -4,17 +4,19 @@
  * kept on the device, and the redeem flow. Native RN, no webviews.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { ActionButton, AppPage, BrandHeader, LevelProgress, Panel, SectionHeading, Tag } from '../components/FeedoraUi';
-import { Notice, describeAccountError } from '../components/AccountFormKit';
-import { listReceipts, type StoredReceipt } from '../domain/receiptVouchers';
-import { describeEntry, formatPoints } from '../domain/rewards/renderAsset';
+import { Notice, ToggleRow, describeAccountError } from '../components/AccountFormKit';
+import { RewardsApiError, type SharingConsent } from '../domain/ports/IRewardsPort';
+import { listReceipts, voucherDiscountText, type StoredReceipt } from '../domain/receiptVouchers';
+import { describeEntry, entryAmount, readableColor } from '../domain/rewards/renderAsset';
+import { scopeIdsOf, walletForOffer, walletsInScope } from '../domain/rewards/programs';
 import { pendingTotalsByScope } from '../domain/rewards/pending';
 import {
   REDEMPTION_STATUS_LABEL, describeRedeemBlock, newClientRequestId, redeemBlock,
 } from '../domain/rewards/redeem';
-import type { LedgerEntry, PendingEntry, Redemption, RewardOffer, Wallet } from '../domain/rewards/types';
+import type { EarnedBadge, LedgerEntry, PendingEntry, Redemption, RewardOffer, Wallet } from '../domain/rewards/types';
 import { store, useFeedora } from '../feedora';
 import { colors, radii } from '../theme';
 
@@ -38,18 +40,21 @@ export default function RewardsScreen() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [managesPrograms, setManagesPrograms] = useState(false);
+  const [consents, setConsents] = useState<SharingConsent[]>([]);
+  const [badgeExportOff, setBadgeExportOff] = useState(false);
   const loadId = useRef(0);
 
   const loadAll = useCallback(async () => {
     const id = ++loadId.current;
     setLoading(true);
     setError(null);
-    const [walletsRes, pendingRes, receiptsRes, redemptionsRes, managedRes] = await Promise.allSettled([
+    const [walletsRes, pendingRes, receiptsRes, redemptionsRes, managedRes, consentsRes] = await Promise.allSettled([
       rewardsPort.getMyWallets(),
       readPendingEntries(),
       listReceipts(store, receiptOwnerKey),
       signedIn ? rewardsPort.listMyRedemptions() : Promise.resolve([] as Redemption[]),
       signedIn ? rewardsAdminPort.listManagedPrograms() : Promise.resolve([]),
+      rewardsPort.listConsents(),
     ]);
     if (id !== loadId.current) return;
     if (walletsRes.status === 'fulfilled') {
@@ -62,6 +67,7 @@ export default function RewardsScreen() {
     if (receiptsRes.status === 'fulfilled') setReceipts(receiptsRes.value);
     if (redemptionsRes.status === 'fulfilled') setRedemptions(redemptionsRes.value);
     setManagesPrograms(managedRes.status === 'fulfilled' && managedRes.value.length > 0);
+    if (consentsRes.status === 'fulfilled') setConsents(consentsRes.value);
     setLoading(false);
   }, [rewardsPort, rewardsAdminPort, readPendingEntries, receiptOwnerKey, signedIn]);
 
@@ -69,13 +75,11 @@ export default function RewardsScreen() {
   useFocusEffect(useCallback(() => { void loadAll(); }, [loadAll, version]));
 
   const pendingByScope = useMemo(() => pendingTotalsByScope(pending), [pending]);
-  const scopeIds = useMemo(() => {
-    const ids = wallets.map((w) => w.scopeId);
-    for (const p of pending) if (p.scopeId && !ids.includes(p.scopeId)) ids.push(p.scopeId);
-    return ids;
-  }, [wallets, pending]);
+  const scopeIds = useMemo(() => scopeIdsOf(wallets, pending.map((p) => p.scopeId)), [wallets, pending]);
   const activeScope = scopeId && scopeIds.includes(scopeId) ? scopeId : scopeIds[0] ?? null;
-  const wallet = wallets.find((w) => w.scopeId === activeScope);
+  // One wallet per program; the scope's default program comes first.
+  const scopeWallets = walletsInScope(wallets, activeScope);
+  const wallet = scopeWallets[0];
 
   // Scope-dependent reads: history and the offer catalogue.
   useEffect(() => {
@@ -141,9 +145,40 @@ export default function RewardsScreen() {
     }
   };
 
+  const exportBadge = async (badge: EarnedBadge) => {
+    if (!badge.awardId) return;
+    setNotice(null);
+    try {
+      const res = await rewardsPort.exportBadgeCredential(badge.awardId);
+      await Share.share({
+        title: `${badge.label} badge`,
+        message: res.jwt ?? JSON.stringify(res.credential, null, 2),
+      });
+    } catch (err) {
+      if (err instanceof RewardsApiError && err.code === 'open_badges_disabled') {
+        setBadgeExportOff(true);
+        setNotice({ tone: 'info', text: 'Saving badges as Open Badges is not switched on yet.' });
+      } else {
+        setNotice({ tone: 'error', text: describeAccountError(err) });
+      }
+    }
+  };
+
+  const sharing = consents.some((c) => c.purpose === 'webhooks' && c.scopeId === activeScope && c.granted);
+  const setSharing = async (granted: boolean) => {
+    if (!activeScope) return;
+    try {
+      setConsents(await rewardsPort.setConsent('webhooks', activeScope, granted));
+    } catch (err) {
+      setNotice({ tone: 'error', text: describeAccountError(err) });
+    }
+  };
+
   const scopeName = (id: string) => wallets.find((w) => w.scopeId === id)?.name ?? (id === 'platform' ? 'Feedora' : 'Organisation');
   const scopeRedemptions = redemptions.filter((r) => r.scopeId === activeScope);
-  const scopeReceipts = receipts.filter((r) => !activeScope || r.scopeId === activeScope);
+  // A thank-you voucher can be both a server redemption and a device receipt; show it once.
+  const serverCodes = new Set(scopeRedemptions.filter((r) => r.purpose === 'survey_completion').map((r) => r.code));
+  const scopeReceipts = receipts.filter((r) => (!activeScope || r.scopeId === activeScope) && !(r.voucher && serverCodes.has(r.voucher.code)));
 
   return (
     <AppPage>
@@ -187,7 +222,7 @@ export default function RewardsScreen() {
               <Text style={styles.walletName}>{wallet.name}</Text>
               <View style={styles.amountRow}>
                 <View style={styles.amount}>
-                  <Text style={[styles.amountValue, { color: wallet.currency.color }]}>
+                  <Text style={[styles.amountValue, { color: readableColor(wallet.currency.color) }]}>
                     {wallet.balance.toLocaleString()} {wallet.currency.emoji}
                   </Text>
                   <Text style={styles.amountLabel}>{wallet.currency.name} to spend</Text>
@@ -203,11 +238,35 @@ export default function RewardsScreen() {
               <LevelProgress standing={{ ...wallet.levelInfo, color: wallet.levelColor }} totalPoints={wallet.points} compact />
               {wallet.badges.some((b) => b.earned) ? (
                 <View style={styles.badges}>
-                  {wallet.badges.filter((b) => b.earned).map((b) => (
-                    <Tag key={b.id} tone="gold">{`${b.icon} ${b.label}`}</Tag>
-                  ))}
+                  {wallet.badges.filter((b) => b.earned).map((b) => {
+                    const when = b.earnedAt ? new Date(b.earnedAt).toLocaleDateString() : null;
+                    const canExport = Boolean(b.awardId) && !badgeExportOff;
+                    return (
+                      <Pressable
+                        key={b.id}
+                        disabled={!canExport}
+                        onPress={() => exportBadge(b)}
+                        accessibilityRole={canExport ? 'button' : 'text'}
+                        accessibilityLabel={`${b.label} badge${when ? `, earned ${when}` : ''}${canExport ? '. Double tap to save it as an Open Badge.' : ''}`}
+                        style={styles.badge}
+                      >
+                        <Tag tone="gold">{`${b.icon} ${b.label}`}</Tag>
+                        {when ? <Text style={styles.date}>{when}</Text> : null}
+                      </Pressable>
+                    );
+                  })}
                 </View>
-              ) : null}
+              ) : (
+                <Text style={styles.hint}>Badges appear here as you answer more surveys.</Text>
+              )}
+              {scopeWallets.slice(1).map((w) => (
+                <View key={w.programKey} style={styles.otherProgram}>
+                  <Text style={styles.rowTitle}>{w.programName ?? w.programKey}</Text>
+                  <Text style={[styles.rowDetail, { color: readableColor(w.currency.color) }]}>
+                    {`${w.balance.toLocaleString()} ${w.currency.emoji} to spend · ${w.points.toLocaleString()} earned`}
+                  </Text>
+                </View>
+              ))}
             </>
           ) : (
             <Text style={styles.muted}>
@@ -237,24 +296,35 @@ export default function RewardsScreen() {
         </>
       ) : null}
 
+      {wallet && offers.length === 0 && wallet.redemptionMode !== 'disabled' ? (
+        <>
+          <SectionHeading title="Rewards you can redeem" />
+          <Panel>
+            <Text style={styles.muted}>{`Nothing to redeem in ${wallet.name} right now. New rewards show up here.`}</Text>
+          </Panel>
+        </>
+      ) : null}
+
       {wallet && offers.length ? (
         <>
           <SectionHeading title="Rewards you can redeem" detail={`Spending lowers what you can spend, not your level.`} />
           <Panel>
             {offers.map((offer) => {
-              const block = redeemBlock({ wallet, offer, signedIn, online: !stale, myRedemptions: redemptions });
+              // Each offer spends from its own program's balance in this scope.
+              const offerWallet = walletForOffer(wallets, offer) ?? wallet;
+              const block = redeemBlock({ wallet: offerWallet, offer, signedIn, online: !stale, myRedemptions: redemptions });
               const isConfirming = confirming?.offer.id === offer.id;
               return (
                 <View key={offer.id} style={styles.offer}>
                   <Text style={styles.rowTitle}>{`${offer.emoji || '🎁'} ${offer.title}`}</Text>
                   {offer.description ? <Text style={styles.rowDetail}>{offer.description}</Text> : null}
                   <Text style={styles.rowDetail}>
-                    {`${offer.pointsCost} ${wallet.currency.emoji}${offer.available != null ? ` · ${offer.available} left` : ''}`}
+                    {`${offer.pointsCost} ${offerWallet.currency.emoji}${offer.available != null ? ` · ${offer.available} left` : ''}${scopeWallets.length > 1 ? ` · ${offerWallet.programName ?? offerWallet.programKey}` : ''}`}
                   </Text>
                   {isConfirming ? (
                     <View style={styles.confirm}>
                       <Text style={styles.rowDetail}>
-                        {`Spend ${offer.pointsCost} ${wallet.currency.name.toLowerCase()} on this? Your balance will be ${wallet.balance - offer.pointsCost}.`}
+                        {`Spend ${offer.pointsCost} ${offerWallet.currency.name.toLowerCase()} on this? Your balance will be ${offerWallet.balance - offer.pointsCost}.`}
                       </Text>
                       {offer.termsText ? <Text style={styles.terms}>{offer.termsText}</Text> : null}
                       <View style={styles.actions}>
@@ -263,7 +333,7 @@ export default function RewardsScreen() {
                       </View>
                     </View>
                   ) : block ? (
-                    <Text style={styles.blocked}>{describeRedeemBlock(block, offer, wallet)}</Text>
+                    <Text style={styles.blocked}>{describeRedeemBlock(block, offer, offerWallet)}</Text>
                   ) : (
                     <ActionButton
                       label="Redeem"
@@ -284,8 +354,12 @@ export default function RewardsScreen() {
           <Panel>
             {scopeRedemptions.map((r) => (
               <View key={r.id} style={styles.row}>
-                <Text style={styles.rowTitle}>{`${r.emoji || '🎁'} ${r.offerTitle}${r.granted ? ' (gift)' : ''}`}</Text>
-                <Text style={styles.rowDetail}>{REDEMPTION_STATUS_LABEL[r.status]}</Text>
+                <Text style={styles.rowTitle}>
+                  {r.purpose === 'survey_completion' ? `🎟️ ${r.offerTitle}` : `${r.emoji || '🎁'} ${r.offerTitle}${r.granted ? ' (gift)' : ''}`}
+                </Text>
+                <Text style={styles.rowDetail}>
+                  {r.purpose === 'survey_completion' ? `${voucherDiscountText(r.discount)} · thank-you voucher` : REDEMPTION_STATUS_LABEL[r.status]}
+                </Text>
                 {r.code ? <Text selectable style={styles.code}>{r.code}</Text> : null}
                 {r.status === 'requested' && !r.granted ? (
                   <ActionButton label="Cancel and refund" secondary compact disabled={busy} onPress={() => cancel(r)} />
@@ -295,7 +369,7 @@ export default function RewardsScreen() {
             {scopeReceipts.filter((r) => r.voucher).map((r) => (
               <View key={r.submissionId} style={styles.row}>
                 <Text style={styles.rowTitle}>{`🎟️ ${r.surveyTitle}`}</Text>
-                <Text style={styles.rowDetail}>{`${r.voucher!.discount}% off · thank-you voucher`}</Text>
+                <Text style={styles.rowDetail}>{`${voucherDiscountText(r.voucher!.discount)} · thank-you voucher`}</Text>
                 <Text selectable style={styles.code}>{r.voucher!.code}</Text>
               </View>
             ))}
@@ -307,10 +381,11 @@ export default function RewardsScreen() {
         <>
           <SectionHeading title="History" detail="Every change to your points, newest first." />
           <Panel>
-            {entries.length === 0 ? <Text style={styles.muted}>Nothing here yet.</Text> : null}
+            {entries.length === 0 ? <Text style={styles.muted}>Nothing here yet. Finished surveys, gifts and redemptions are listed here.</Text> : null}
             {entries.map((entry) => {
               const text = describeEntry(entry);
-              const currency = wallet?.currency ?? { name: 'Points', emoji: '⭐', color: colors.primaryDeep };
+              const look = walletForOffer(wallets, { scopeId: entry.scopeId, programKey: entry.programKey } as RewardOffer)?.currency ?? wallet?.currency;
+              const currency = look ? { ...look, color: readableColor(look.color) } : { name: 'Points', emoji: '⭐', color: colors.primaryDeep };
               return (
                 <View key={entry.id} style={styles.entry}>
                   <View style={{ flex: 1 }}>
@@ -319,12 +394,25 @@ export default function RewardsScreen() {
                     <Text style={styles.date}>{new Date(entry.occurredAt).toLocaleDateString()}</Text>
                   </View>
                   <Text style={[styles.entryPoints, { color: entry.points < 0 ? colors.rose : currency.color }]}>
-                    {formatPoints(entry.points, currency)}
+                    {entryAmount(entry, currency)}
                   </Text>
                 </View>
               );
             })}
             {nextBefore ? <ActionButton label="Show older" secondary compact onPress={loadMore} /> : null}
+          </Panel>
+        </>
+      ) : null}
+      {activeScope && wallet ? (
+        <>
+          <SectionHeading title="Sharing" />
+          <Panel>
+            <ToggleRow
+              label={`Share my reward activity with ${scopeName(activeScope)}`}
+              description="Lets their connected tools see your points and badges here under a code name, never your email. Off unless you turn it on."
+              value={sharing}
+              onChange={setSharing}
+            />
           </Panel>
         </>
       ) : null}
@@ -345,7 +433,10 @@ const styles = StyleSheet.create({
   amountValueMuted: { fontSize: 30, fontWeight: '700', color: colors.ink },
   amountLabel: { color: colors.muted, fontSize: 13 },
   pending: { color: colors.amber, fontSize: 14, marginBottom: 8 },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 },
+  badge: { alignItems: 'flex-start', gap: 2 },
+  hint: { color: colors.muted, fontSize: 13, marginTop: 8 },
+  otherProgram: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, gap: 2 },
   muted: { color: colors.muted, fontSize: 15 },
   row: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, gap: 4 },
   rowTitle: { color: colors.ink, fontSize: 15, fontWeight: '600' },

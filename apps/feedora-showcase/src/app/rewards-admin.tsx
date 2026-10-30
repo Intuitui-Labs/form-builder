@@ -1,5 +1,6 @@
 /**
- * Organisation reward program admin (owners and admins only; the server checks).
+ * Reward program admin for organisation owners and admins, and for Feedora staff
+ * on the platform-wide program (the server checks both).
  * Minimum viable native version: program look and values, offers and codes,
  * grants to people, the redemption queue, and corrections. Native RN, no webviews.
  */
@@ -8,11 +9,15 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useFocusEffect } from 'expo-router';
 import { ActionButton, SectionHeading } from '../components/FeedoraUi';
 import { ChipGroup, FormScreen, Notice, TextField, ToggleRow, describeAccountError, kit } from '../components/AccountFormKit';
-import type { ManagedProgram, OfferDraft, PolicyVersionRow, ProgramPerson } from '../domain/ports/IRewardsPort';
+import type { AdminScope, ManagedProgram, OfferDraft, PolicyVersionRow, ProgramPerson } from '../domain/ports/IRewardsPort';
+import {
+  DEFAULT_PROGRAM_KEY, adminScopeOptions, adminScopeValue, defaultAdminScope, describeAdminOffer, isCompletionOffer,
+  newProgramKey, parseAdminScope, programOptions,
+} from '../domain/rewards/programs';
 import { EDITABLE_TYPES, applyProgramForm, readProgramForm, type ProgramForm } from '../domain/rewards/programEditor';
 import { REDEMPTION_STATUS_LABEL, newClientRequestId } from '../domain/rewards/redeem';
 import { describeEntry } from '../domain/rewards/renderAsset';
-import type { LedgerEntry, Redemption, RedemptionMode, RewardOffer, RewardPolicySnapshot } from '../domain/rewards/types';
+import type { LedgerEntry, Redemption, RedemptionMode, RewardOffer, RewardPolicySnapshot, RewardProgram } from '../domain/rewards/types';
 import { useFeedora } from '../feedora';
 import { colors, radii } from '../theme';
 
@@ -34,7 +39,7 @@ type Flash = { tone: 'success' | 'error' | 'info'; text: string } | null;
 export default function RewardsAdminScreen() {
   const { authUser, rewardsAdminPort: port } = useFeedora();
   const [programs, setPrograms] = useState<ManagedProgram[] | null>(null);
-  const [orgId, setOrgId] = useState<number | null>(null);
+  const [orgId, setOrgId] = useState<AdminScope | null>(null);
   const [section, setSection] = useState<Section>('program');
   const [flash, setFlash] = useState<Flash>(null);
 
@@ -43,7 +48,7 @@ export default function RewardsAdminScreen() {
     port.listManagedPrograms()
       .then((rows) => {
         setPrograms(rows);
-        setOrgId((cur) => cur ?? rows.find((r) => !r.personal)?.id ?? rows[0]?.id ?? null);
+        setOrgId((cur) => cur ?? defaultAdminScope(rows));
       })
       .catch((err) => { setPrograms([]); setFlash({ tone: 'error', text: describeAccountError(err) }); });
   }, [authUser, port]));
@@ -63,11 +68,14 @@ export default function RewardsAdminScreen() {
       {programs && programs.length === 0 ? <Notice text="You are not an owner or admin of any organisation yet." /> : null}
       {programs && programs.length > 1 ? (
         <ChipGroup
-          label="Organisation"
-          options={programs.map((p) => ({ value: String(p.id), label: p.personal ? `${p.name} (personal)` : p.name }))}
-          value={orgId != null ? String(orgId) : ''}
-          onChange={(v) => { setOrgId(Number(v)); setFlash(null); }}
+          label="Manage rewards for"
+          options={adminScopeOptions(programs)}
+          value={orgId != null ? adminScopeValue(orgId) : ''}
+          onChange={(v) => { setOrgId(parseAdminScope(v)); setFlash(null); }}
         />
+      ) : null}
+      {orgId === 'platform' ? (
+        <Notice text="Platform program: offers here are paid from people's Feedora balance only, never from an organisation's." />
       ) : null}
       {orgId != null ? (
         <>
@@ -83,7 +91,24 @@ export default function RewardsAdminScreen() {
   );
 }
 
-interface SectionProps { orgId: number; onFlash: (f: Flash) => void }
+interface SectionProps { orgId: AdminScope; onFlash: (f: Flash) => void }
+
+/** Programs in the managed scope, default first. */
+function useScopePrograms(orgId: AdminScope): [RewardProgram[], () => Promise<void>] {
+  const { rewardsAdminPort: port } = useFeedora();
+  const [programs, setPrograms] = useState<RewardProgram[]>([]);
+  const reload = useCallback(async () => {
+    try {
+      setPrograms(await port.listScopePrograms(orgId));
+    } catch {
+      setPrograms([]);
+    }
+  }, [orgId, port]);
+  useEffect(() => { void reload(); }, [reload]);
+  return [programs, reload];
+}
+
+const NEW_PROGRAM = '__new';
 
 function ProgramSection({ orgId, onFlash }: SectionProps) {
   const { rewardsAdminPort: port } = useFeedora();
@@ -92,28 +117,45 @@ function ProgramSection({ orgId, onFlash }: SectionProps) {
   const [form, setForm] = useState<ProgramForm | null>(null);
   const [mode, setMode] = useState<RedemptionMode>('disabled');
   const [busy, setBusy] = useState(false);
+  const [programs, reloadPrograms] = useScopePrograms(orgId);
+  const [programKey, setProgramKey] = useState(DEFAULT_PROGRAM_KEY);
+  const [programName, setProgramName] = useState('');
+  const creating = programKey === NEW_PROGRAM;
 
   useEffect(() => {
-    port.getProgram(orgId).then((res) => {
+    if (creating) return; // a new program starts from the current one's settings
+    port.getProgram(orgId, programKey).then((res) => {
       setPolicy(res.rewardPolicy);
       setVersions(res.versions);
       setForm(readProgramForm(res.rewardPolicy.document));
       setMode(res.rewardPolicy.redemptionMode);
+      setProgramName(programs.find((p) => p.programKey === programKey)?.name ?? '');
     }).catch((err) => onFlash({ tone: 'error', text: describeAccountError(err) }));
-  }, [orgId, port]);
+  }, [orgId, port, programKey, programs.length]);
 
   if (!form || !policy) return <ActivityIndicator color={colors.primaryDeep} />;
   const set = (patch: Partial<ProgramForm>) => setForm({ ...form, ...patch });
 
   const publish = async () => {
     const { document, errors } = applyProgramForm(policy.document, form);
+    const name = programName.trim();
+    if (creating && !name) errors.push('Give the new program a name.');
+    if (name.length > 60) errors.push('Keep the program name under 60 characters.');
     if (errors.length) return onFlash({ tone: 'error', text: errors.join(' ') });
+    const key = creating ? newProgramKey(name, programs.map((p) => p.programKey)) : programKey;
     setBusy(true);
     try {
-      const res = await port.publishProgram(orgId, document, mode);
+      const res = await port.publishProgram(orgId, name ? { ...document, name } as typeof document : document, mode, key);
       setPolicy(res.rewardPolicy);
       setVersions(res.versions);
-      onFlash({ tone: 'success', text: `Published version ${res.rewardPolicy.versionNumber}. New answers earn under it from now on.` });
+      await reloadPrograms();
+      setProgramKey(key);
+      onFlash({
+        tone: 'success',
+        text: creating
+          ? `Created "${name}". Choose it in a survey's features to let that survey earn into it.`
+          : `Published version ${res.rewardPolicy.versionNumber}. New answers earn under it from now on.`,
+      });
     } catch (err) {
       onFlash({ tone: 'error', text: describeAccountError(err) });
     } finally {
@@ -123,6 +165,19 @@ function ProgramSection({ orgId, onFlash }: SectionProps) {
 
   return (
     <View>
+      <ChipGroup
+        label="Program"
+        options={[...programOptions(programs), { value: NEW_PROGRAM, label: '+ New program' }]}
+        value={programKey}
+        onChange={(v) => { setProgramKey(v); if (v === NEW_PROGRAM) setProgramName(''); }}
+      />
+      <TextField
+        label="Program name"
+        hint={creating ? 'Starts from the settings below; change anything before creating it.' : 'Shown to people next to their points.'}
+        value={programName}
+        onChangeText={setProgramName}
+        maxLength={60}
+      />
       <SectionHeading title="How points look" />
       <TextField label="Name" value={form.currencyName} onChangeText={(v) => set({ currencyName: v })} maxLength={40} />
       <TextField label="Emoji" value={form.emoji} onChangeText={(v) => set({ emoji: v })} maxLength={8} />
@@ -168,15 +223,17 @@ function ProgramSection({ orgId, onFlash }: SectionProps) {
       ))}
 
       <ChipGroup label="Redemption" options={MODES} value={mode === 'external_fulfillment' ? 'organization_catalog' : mode} onChange={(v) => setMode(v)} />
-      <ActionButton label={busy ? 'Publishing…' : 'Publish new version'} onPress={publish} disabled={busy} />
-      <Text style={styles.small}>
-        {`Active: version ${policy.versionNumber}. ${versions.length} version${versions.length === 1 ? '' : 's'} in total.`}
-      </Text>
+      <ActionButton label={busy ? 'Saving…' : creating ? 'Create program' : 'Publish new version'} onPress={publish} disabled={busy} />
+      {creating ? null : (
+        <Text style={styles.small}>
+          {`Active: version ${policy.versionNumber}. ${versions.length} version${versions.length === 1 ? '' : 's'} in total.`}
+        </Text>
+      )}
     </View>
   );
 }
 
-const EMPTY_OFFER = { title: '', description: '', emoji: '🎁', rewardKind: 'voucher' as OfferDraft['rewardKind'], fulfillmentMode: 'code' as OfferDraft['fulfillmentMode'], pointsCost: '', stock: '', perPersonLimit: '1', termsText: '', codes: '' };
+const EMPTY_OFFER = { title: '', description: '', emoji: '🎁', rewardKind: 'voucher' as OfferDraft['rewardKind'], fulfillmentMode: 'code' as OfferDraft['fulfillmentMode'], pointsCost: '', stock: '', perPersonLimit: '1', termsText: '', codes: '', programKey: DEFAULT_PROGRAM_KEY };
 
 function OffersSection({ orgId, onFlash }: SectionProps) {
   const { rewardsAdminPort: port } = useFeedora();
@@ -185,6 +242,7 @@ function OffersSection({ orgId, onFlash }: SectionProps) {
   const [codesFor, setCodesFor] = useState<number | null>(null);
   const [codes, setCodes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [programs] = useScopePrograms(orgId);
   const reload = () => port.listOrgOffers(orgId).then(setOffers).catch((err) => onFlash({ tone: 'error', text: describeAccountError(err) }));
   useEffect(() => { void reload(); }, [orgId]);
   const splitCodes = (raw: string) => raw.split(/[\n,]+/).map((c) => c.trim()).filter(Boolean);
@@ -203,6 +261,7 @@ function OffersSection({ orgId, onFlash }: SectionProps) {
         perPersonLimit: draft.perPersonLimit ? Number(draft.perPersonLimit) : null,
         termsText: draft.termsText.trim(),
         codes: draft.fulfillmentMode === 'code' ? splitCodes(draft.codes) : undefined,
+        programKey: draft.programKey,
       });
       setDraft(EMPTY_OFFER);
       onFlash({ tone: 'success', text: 'Offer created.' });
@@ -239,13 +298,11 @@ function OffersSection({ orgId, onFlash }: SectionProps) {
     <View>
       <SectionHeading title="Offers" detail="People spend points on these. Codes are only shown to the person who redeems." />
       {offers === null ? <ActivityIndicator color={colors.primaryDeep} /> : null}
-      {offers?.length === 0 ? <Text style={styles.small}>No offers yet.</Text> : null}
+      {offers?.length === 0 ? <Text style={styles.small}>No offers yet. Create the first one below; people see it in their Rewards tab.</Text> : null}
       {offers?.map((offer) => (
         <View key={offer.id} style={styles.card}>
-          <Text style={styles.title}>{`${offer.emoji || '🎁'} ${offer.title}`}</Text>
-          <Text style={styles.small}>
-            {`${offer.pointsCost} points · ${offer.fulfillmentMode === 'code' ? 'code' : 'handed over by you'}${offer.available != null ? ` · ${offer.available} left` : ''}`}
-          </Text>
+          <Text style={styles.title}>{`${isCompletionOffer(offer) ? '🎟️' : offer.emoji || '🎁'} ${offer.title}`}</Text>
+          <Text style={styles.small}>{describeAdminOffer(offer, programs)}</Text>
           <ToggleRow label="Available" value={offer.isActive} onChange={(v) => toggle(offer, v)} />
           {offer.fulfillmentMode === 'code' ? (
             codesFor === offer.id ? (
@@ -261,6 +318,9 @@ function OffersSection({ orgId, onFlash }: SectionProps) {
       ))}
 
       <SectionHeading title="New offer" />
+      {programs.length > 1 ? (
+        <ChipGroup label="Paid from" options={programOptions(programs)} value={draft.programKey} onChange={(v) => setDraft({ ...draft, programKey: v })} />
+      ) : null}
       <TextField label="Title" value={draft.title} onChangeText={(v) => setDraft({ ...draft, title: v })} maxLength={120} />
       <TextField label="Description" value={draft.description} onChangeText={(v) => setDraft({ ...draft, description: v })} multiline />
       <TextField label="Emoji" value={draft.emoji} onChangeText={(v) => setDraft({ ...draft, emoji: v })} maxLength={8} />
@@ -292,9 +352,11 @@ function GrantsSection({ orgId, onFlash }: SectionProps) {
   const [note, setNote] = useState('');
   const [requestId, setRequestId] = useState(newClientRequestId);
   const [busy, setBusy] = useState(false);
+  const [programs] = useScopePrograms(orgId);
+  const [programKey, setProgramKey] = useState(DEFAULT_PROGRAM_KEY);
   useEffect(() => {
     port.listPeople(orgId).then(setPeople).catch((err) => onFlash({ tone: 'error', text: describeAccountError(err) }));
-    port.listOrgOffers(orgId).then((rows) => setOffers(rows.filter((o) => o.isActive))).catch(() => undefined);
+    port.listOrgOffers(orgId).then((rows) => setOffers(rows.filter((o) => o.isActive && !isCompletionOffer(o)))).catch(() => undefined);
   }, [orgId, port]);
 
   const give = async () => {
@@ -305,7 +367,7 @@ function GrantsSection({ orgId, onFlash }: SectionProps) {
       if (kind === 'points') {
         const n = Number(points);
         if (!Number.isInteger(n) || n < 1) throw new Error('Enter a whole number of points.');
-        await port.grantPoints(orgId, { userId: person, points: n, note: note.trim(), clientRequestId: requestId });
+        await port.grantPoints(orgId, { userId: person, points: n, note: note.trim(), clientRequestId: requestId, programKey });
       } else {
         if (!offerId) throw new Error('Choose an offer.');
         await port.grantOffer(orgId, { userId: person, offerId: Number(offerId), note: note.trim(), clientRequestId: requestId });
@@ -324,16 +386,22 @@ function GrantsSection({ orgId, onFlash }: SectionProps) {
 
   return (
     <View>
-      <SectionHeading title="Give points or a reward" detail="Only to members and people who answered your surveys." />
+      <SectionHeading
+        title="Give points or a reward"
+        detail={orgId === 'platform' ? 'To people who answered Feedora platform surveys.' : 'Only to members and people who answered your surveys.'}
+      />
       {people === null ? <ActivityIndicator color={colors.primaryDeep} /> : null}
-      {people?.length === 0 ? <Text style={styles.small}>Nobody to give to yet.</Text> : null}
+      {people?.length === 0 ? <Text style={styles.small}>Nobody to give to yet. People appear here after they answer a survey.</Text> : null}
       {people && people.length ? (
         <ChipGroup label="Person" options={people.map((p) => ({ value: p.userId, label: `${p.displayName} · ${p.points}` }))}
           value={person} onChange={setPerson} />
       ) : null}
       <ChipGroup label="Give" options={[{ value: 'points', label: 'Points' }, { value: 'offer', label: 'An offer' }] as const} value={kind} onChange={setKind} />
       {kind === 'points' ? (
-        <TextField label="Points" hint="Up to the program's per-grant cap" keyboardType="number-pad" value={points} onChangeText={(v) => setPoints(v.replace(/[^0-9]/g, ''))} />
+        <>
+          {programs.length > 1 ? <ChipGroup label="Program" options={programOptions(programs)} value={programKey} onChange={setProgramKey} /> : null}
+          <TextField label="Points" hint="Up to the program's per-grant cap" keyboardType="number-pad" value={points} onChangeText={(v) => setPoints(v.replace(/[^0-9]/g, ''))} />
+        </>
       ) : offers.length ? (
         <ChipGroup label="Offer" options={offers.map((o) => ({ value: String(o.id), label: o.title }))} value={offerId} onChange={setOfferId} />
       ) : (
@@ -363,7 +431,7 @@ function QueueSection({ orgId, onFlash }: SectionProps) {
     <View>
       <SectionHeading title="Requests" detail="Rewards you hand over yourself wait here." />
       {rows === null ? <ActivityIndicator color={colors.primaryDeep} /> : null}
-      {rows?.length === 0 ? <Text style={styles.small}>No requests.</Text> : null}
+      {rows?.length === 0 ? <Text style={styles.small}>No requests waiting. Codes are handed out automatically; only hand-over rewards wait here.</Text> : null}
       {rows?.map((r) => (
         <View key={r.id} style={styles.card}>
           <Text style={styles.title}>{`${r.emoji || '🎁'} ${r.offerTitle}`}</Text>
@@ -402,6 +470,7 @@ function EntriesSection({ orgId, onFlash }: SectionProps) {
     <View>
       <SectionHeading title="Corrections" detail="Mistakes are fixed with a reversing entry, never by editing history." />
       {rows === null ? <ActivityIndicator color={colors.primaryDeep} /> : null}
+      {rows?.length === 0 ? <Text style={styles.small}>No entries yet.</Text> : null}
       {rows?.map((entry) => {
         const text = describeEntry(entry);
         const reversible = entry.type !== 'reversal' && entry.sourceType !== 'redemption';

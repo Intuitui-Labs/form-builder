@@ -11,6 +11,8 @@ import {
   readEditableFeatures,
   type EditableFeatures,
 } from '../domain/surveyFeatures';
+import { programOptions, withRewardProgram } from '../domain/rewards/programs';
+import type { RewardProgram } from '../domain/rewards/types';
 import { useFeedora } from '../feedora';
 import { colors, radii } from '../theme';
 
@@ -44,6 +46,8 @@ export default function SurveyFeaturesScreen() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [program, setProgram] = useState<string | null>(null);
+  const [programs, setPrograms] = useState<RewardProgram[]>([]);
   const supported = Boolean(studioPort.getSurveyFeatures && studioPort.updateSurveyFeatures);
 
   useEffect(() => {
@@ -57,6 +61,8 @@ export default function SurveyFeaturesScreen() {
         if (!active) return;
         setSaved(result.features);
         setState(readEditableFeatures(result.features));
+        setProgram(result.rewardProgram ?? null);
+        setPrograms((result.rewardPrograms ?? []).map((p) => ({ ...p, version: '', versionNumber: 0 })));
       })
       .catch((err) => active && setError((err as Error).message))
       .finally(() => active && setLoading(false));
@@ -76,7 +82,7 @@ export default function SurveyFeaturesScreen() {
     setBusy(true);
     setError(null);
     try {
-      await studioPort.updateSurveyFeatures!(uuid!, mergeEditableFeatures(saved, state));
+      await studioPort.updateSurveyFeatures!(uuid!, withRewardProgram(mergeEditableFeatures(saved, state), program));
       router.canGoBack() ? router.back() : router.navigate('/studio' as never);
     } catch (err) {
       setError(
@@ -153,6 +159,15 @@ export default function SurveyFeaturesScreen() {
                 </View>
               ))}
             </View>
+          ) : null}
+
+          {programs.length > 1 && program ? (
+            <ChipGroup
+              label="Reward program"
+              options={programOptions(programs)}
+              value={program}
+              onChange={setProgram}
+            />
           ) : null}
 
           <Text style={styles.group}>Badges</Text>
