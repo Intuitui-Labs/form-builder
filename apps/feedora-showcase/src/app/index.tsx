@@ -54,17 +54,21 @@ import {
   qrAirDropPort,
 } from '../feedora';
 import { profileUserIdFromReceipt, recordRemoteSubmissionReceipt } from '../domain/recordRemoteSubmissionReceipt';
+import { takeReceiptVoucher } from '../domain/receiptVouchers';
 import { FEEDORA_REMOTE, remoteEnabled } from '../config';
 import { pointsForAnswer } from '../domain/points';
 import { resolveSurveyTheme } from '../domain/surveyTheme';
 import {
   completionPoints,
+  completionVoucher,
   estimateQuestionPoints,
   estimateSurveyPoints,
   mascotMood,
   questionPointsBadge,
   questionTypesByField,
   resolveFeatureDisplay,
+  voucherFromReceipt,
+  type VoucherCode,
 } from '../domain/surveyFeatureDisplay';
 import {
   QuestionPointsBadge,
@@ -140,6 +144,7 @@ export default function SurveyScreen() {
     variableBonus?: number | null;
     bonusLabel?: string | null;
     estimatedPoints?: number;
+    voucher?: VoucherCode | null;
   } | null>(null);
   const pendingSubmissionIdRef = useRef<string | null>(null);
 
@@ -150,6 +155,8 @@ export default function SurveyScreen() {
     if (!confirmedReceipt) return;
 
     setTotalEarned(confirmedReceipt.pointsEarned);
+    const syncedVoucher = takeReceiptVoucher(pendingSubmissionId);
+    setCompletionInfo((prev) => prev ? { ...prev, synced: true, serverPoints: confirmedReceipt.pointsEarned, voucher: syncedVoucher } : prev);
     setSyncNote('Response saved to the research server. Your points are confirmed.');
     pendingSubmissionIdRef.current = null;
   }, [submissionHistory, submitted]);
@@ -573,6 +580,7 @@ export default function SurveyScreen() {
             serverPoints: result.pointsEarned ?? 0,
             variableBonus: result.variableBonus ?? 0,
             bonusLabel: result.bonusLabel ?? null,
+            voucher: voucherFromReceipt(result),
           });
           let note = result.replayed
             ? 'Your saved response was confirmed by the research server.'
@@ -900,11 +908,17 @@ export default function SurveyScreen() {
     ? completionPoints({ display: featureDisplay, ...completionInfo })
     : null;
   const mascotEnabled = usesSurveyFeatures ? featureDisplay.mascot.enabled : Boolean(activeSurveyMeta?.features?.mascot?.enabled);
-  const voucher = usesSurveyFeatures
-    ? featureDisplay.voucher
-    : activeSurveyMeta?.features?.voucher?.enabled && activeSurveyMeta?.features?.voucher?.code
-      ? { code: String(activeSurveyMeta.features.voucher.code), discount: String(activeSurveyMeta.features.voucher.discount ?? '') }
-      : null;
+  // The voucher code comes only from the submit receipt (never survey details).
+  const voucherState = completionInfo
+    ? completionVoucher({
+      display: usesSurveyFeatures
+        ? featureDisplay
+        : resolveFeatureDisplay(activeSurveyMeta?.features),
+      synced: completionInfo.synced,
+      receiptVoucher: completionInfo.voucher ?? null,
+    })
+    : { voucher: null, pending: null };
+  const voucher = voucherState.voucher;
   const mascotPlacement = featureDisplay.mascot.position.startsWith('top') ? 'top' : 'bottom';
 
   return (
@@ -1161,6 +1175,12 @@ export default function SurveyScreen() {
                     ) : (
                       <Text style={styles.voucherDiscount}>Press and hold the code to copy it.</Text>
                     )}
+                  </View>
+                ) : null}
+                {!voucher && voucherState.pending ? (
+                  <View style={styles.voucherCard}>
+                    <Text style={styles.voucherHeading}>🎁 SURVEY REWARD VOUCHER</Text>
+                    <Text style={styles.voucherSub}>{voucherState.pending}</Text>
                   </View>
                 ) : null}
               </>

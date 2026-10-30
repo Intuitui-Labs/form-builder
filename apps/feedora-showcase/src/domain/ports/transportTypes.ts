@@ -128,6 +128,8 @@ export interface RemoteSubmitResult {
     perk_description?: string;
   };
   totalPoints?: number;
+  /** Completion voucher, only on an accepted submission's receipt (never in survey details). */
+  voucher?: { code: string; discount: string } | null;
   user?: any;
 }
 

@@ -25,8 +25,13 @@ export interface FeatureDisplay {
   /** Show per-question "+N pts" and the running tally (web: only when points.enabled is true). */
   points: { show: boolean; values: Record<string, number> };
   badges: { enabled: boolean };
-  voucher: { code: string; discount: string } | null;
+  /** True when the survey offers a completion voucher (the code itself comes with the receipt). */
+  voucherOffered: boolean;
+  /** Legacy: a code from survey details. Current servers keep the code out of details. */
+  voucher: VoucherCode | null;
 }
+
+export interface VoucherCode { code: string; discount: string }
 
 const POSITIONS: MascotPosition[] = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
 const STYLES: ProgressStyle[] = ['solid', 'gradient', 'striped'];
@@ -70,6 +75,7 @@ export function resolveFeatureDisplay(features: unknown, variant?: string | null
     },
     points: { show: !control && points.enabled === true, values: pointValues(points.values) },
     badges: { enabled: !control && badges.enabled === true },
+    voucherOffered: !control && voucher.enabled === true && (code !== '' || voucher.codeOnCompletion === true),
     voucher: !control && voucher.enabled === true && code
       ? { code, discount: voucher.discount === undefined || voucher.discount === null ? '' : String(voucher.discount).trim() }
       : null,
@@ -178,4 +184,28 @@ export function completionPoints(input: CompletionPointsInput): { earned: string
     bonus: bonus > 0 ? `${input.bonusLabel || 'Surprise bonus'}: +${bonus}` : null,
     pending: null,
   };
+}
+
+/** The voucher a submission receipt carries (server: receipt.voucher), or null. */
+export function voucherFromReceipt(receipt: unknown): VoucherCode | null {
+  const voucher = asObject(asObject(receipt).voucher);
+  const code = typeof voucher.code === 'string' ? voucher.code.trim() : '';
+  if (!code) return null;
+  const discount = voucher.discount === undefined || voucher.discount === null ? '' : String(voucher.discount).trim();
+  return { code, discount };
+}
+
+/**
+ * Completion voucher: revealed only once the server accepts the submit (from
+ * its receipt). A queued submit shows a pending note until it syncs.
+ */
+export function completionVoucher(input: {
+  display: FeatureDisplay;
+  synced: boolean;
+  receiptVoucher?: VoucherCode | null;
+}): { voucher: VoucherCode | null; pending: string | null } {
+  const offered = input.display.voucherOffered;
+  if (!offered) return { voucher: null, pending: null };
+  if (!input.synced) return { voucher: null, pending: 'Your voucher code appears here once your answers sync.' };
+  return { voucher: input.receiptVoucher ?? input.display.voucher, pending: null };
 }

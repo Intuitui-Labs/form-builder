@@ -25,6 +25,8 @@ import { DjangoStudioAdapter } from './adapters/DjangoStudioAdapter';
 import { FEEDORA_AUTH_PROVIDER, FEEDORA_REMOTE } from './config';
 import type { ContributionProfile } from './domain/types';
 import { profileUserIdFromReceipt, recordRemoteSubmissionReceipt } from './domain/recordRemoteSubmissionReceipt';
+import { rememberReceiptVoucher } from './domain/receiptVouchers';
+import { voucherFromReceipt } from './domain/surveyFeatureDisplay';
 import { scopeRefFromWire } from './domain/identity';
 import { canonicalEntityId, uniqueEntities } from './domain/entities';
 import { prepareSurveyForParticipation } from './domain/prepareSurveyForParticipation';
@@ -132,6 +134,7 @@ function createFeedoraOutbox(ownerKey: string): OfflineOutboxQueue<Record<string
   },
   onReceipt: async (envelope, receipt) => {
     const result = receipt.metadata as import('./domain/ports/transportTypes').RemoteSubmitResult | undefined;
+    rememberReceiptVoucher(envelope.id, voucherFromReceipt(result));
     const context = envelope.context;
     if (!context || !result?.responseId || !result.pointsEarned && result.pointsEarned !== 0) return;
     const attemptStorageKey = context.transportMetadata?.attemptStorageKey;
