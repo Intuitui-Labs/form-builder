@@ -1,0 +1,434 @@
+{
+ "engineVersion": "1",
+ "note": "Shared golden vectors: rewards/engine.py (server) and the app's domain/rewards/estimate.ts must agree. estimate = points without the server-only variable bonus.",
+ "vectors": [
+  {
+   "name": "defaults: one of each type",
+   "features": {},
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    },
+    {
+     "type": "mcq",
+     "text": ""
+    },
+    {
+     "type": "checkbox",
+     "text": ""
+    },
+    {
+     "type": "date",
+     "text": ""
+    },
+    {
+     "type": "short",
+     "text": "ok"
+    },
+    {
+     "type": "open",
+     "text": "short"
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0001",
+   "expected": {
+    "points": 65,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 65
+   }
+  },
+  {
+   "name": "long answers upgrade short and open to the open value",
+   "features": {},
+   "answers": [
+    {
+     "type": "short",
+     "text": "this answer is longer than twenty"
+    },
+    {
+     "type": "open",
+     "text": "xxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+     "type": "open",
+     "text": "xxxxxxxxxxxxxxxxxxxx"
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0002",
+   "expected": {
+    "points": 60,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 60
+   }
+  },
+  {
+   "name": "survey point overrides, including open",
+   "features": {
+    "points": {
+     "enabled": true,
+     "values": {
+      "likert": 25,
+      "open": 40
+     }
+    }
+   },
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    },
+    {
+     "type": "short",
+     "text": "a sufficiently long free-text answer"
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0003",
+   "expected": {
+    "points": 65,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 65
+   }
+  },
+  {
+   "name": "points disabled",
+   "features": {
+    "points": {
+     "enabled": false
+    }
+   },
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    },
+    {
+     "type": "open",
+     "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0004",
+   "expected": {
+    "points": 0,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 0
+   }
+  },
+  {
+   "name": "control arm earns nothing",
+   "features": {},
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    }
+   ],
+   "variant": "control",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0005",
+   "expected": {
+    "points": 0,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 0
+   }
+  },
+  {
+   "name": "straight-lining speeder earns nothing",
+   "features": {},
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    }
+   ],
+   "variant": "gamified",
+   "qualityFlags": [
+    "STRAIGHT_LINING",
+    "SPEEDER"
+   ],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0006",
+   "expected": {
+    "points": 0,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 0
+   }
+  },
+  {
+   "name": "one quality flag alone keeps points",
+   "features": {},
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    }
+   ],
+   "variant": "gamified",
+   "qualityFlags": [
+    "SPEEDER"
+   ],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0007",
+   "expected": {
+    "points": 10,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 10
+   }
+  },
+  {
+   "name": "repeat: first attempt only",
+   "features": {},
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 1,
+   "previousBest": 10,
+   "repeatStrategy": "first_attempt_only",
+   "seed": "sub-0008",
+   "expected": {
+    "points": 0,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 0
+   }
+  },
+  {
+   "name": "repeat: score delta",
+   "features": {},
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    },
+    {
+     "type": "open",
+     "text": "x"
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 1,
+   "previousBest": 25,
+   "repeatStrategy": "score_delta",
+   "seed": "sub-0009",
+   "expected": {
+    "points": 5,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 5
+   }
+  },
+  {
+   "name": "repeat: every attempt",
+   "features": {},
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 2,
+   "previousBest": 10,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0010",
+   "expected": {
+    "points": 10,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 10
+   }
+  },
+  {
+   "name": "variable bonus always hits at 1.5x",
+   "features": {
+    "points": {
+     "enabled": true,
+     "values": {
+      "likert": 20
+     }
+    },
+    "rewards": {
+     "enabled": true,
+     "mode": "variable",
+     "probability": 1.0,
+     "minMultiplier": 1.5,
+     "maxMultiplier": 1.5
+    }
+   },
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    }
+   ],
+   "variant": "gamified",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0011",
+   "expected": {
+    "points": 30,
+    "variableBonus": 10,
+    "multiplier": 1.5,
+    "estimate": 20
+   }
+  },
+  {
+   "name": "variable bonus seeded draw A",
+   "features": {
+    "rewards": {
+     "enabled": true,
+     "mode": "variable"
+    }
+   },
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    },
+    {
+     "type": "mcq",
+     "text": ""
+    },
+    {
+     "type": "open",
+     "text": "y"
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "seed-A-7f3c",
+   "expected": {
+    "points": 56,
+    "variableBonus": 16,
+    "multiplier": 1.4,
+    "estimate": 40
+   }
+  },
+  {
+   "name": "variable bonus seeded draw B",
+   "features": {
+    "rewards": {
+     "enabled": true,
+     "mode": "variable"
+    }
+   },
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    },
+    {
+     "type": "mcq",
+     "text": ""
+    },
+    {
+     "type": "open",
+     "text": "y"
+    }
+   ],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "seed-B-19e0",
+   "expected": {
+    "points": 40,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 40
+   }
+  },
+  {
+   "name": "variable bonus never for control",
+   "features": {
+    "rewards": {
+     "enabled": true,
+     "mode": "variable",
+     "probability": 1.0
+    }
+   },
+   "answers": [
+    {
+     "type": "likert",
+     "text": ""
+    }
+   ],
+   "variant": "control",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0014",
+   "expected": {
+    "points": 0,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 0
+   }
+  },
+  {
+   "name": "no answers",
+   "features": {},
+   "answers": [],
+   "variant": "",
+   "qualityFlags": [],
+   "attemptsUsed": 0,
+   "previousBest": 0,
+   "repeatStrategy": "every_attempt",
+   "seed": "sub-0015",
+   "expected": {
+    "points": 0,
+    "variableBonus": 0,
+    "multiplier": 1.0,
+    "estimate": 0
+   }
+  }
+ ]
+}

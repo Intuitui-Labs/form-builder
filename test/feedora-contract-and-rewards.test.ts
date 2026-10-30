@@ -41,7 +41,7 @@ describe('Feedora Contract, Variable Rewards, and Offline Outbox Conformance', (
       expect(reward?.title).toBe('+20 voice points');
     });
 
-    it('evaluates surprise boost bonus when variable rewards is enabled', () => {
+    it('never rolls the variable bonus on the device (server-authoritative), only announces it', () => {
       const variableFeatures: SurveyFeatures = {
         ...baseFeatures,
         rewards: {
@@ -67,10 +67,11 @@ describe('Feedora Contract, Variable Rewards, and Offline Outbox Conformance', (
       } as any);
 
       expect(reward).not.toBeNull();
-      // Base 10 + 1.5x multiplier -> 5 bonus -> 15 points
-      expect(reward?.data.points).toBe(15);
-      expect(reward?.data.bonus).toBe(5);
-      expect(reward?.title).toContain('Voice Boost (1.5x Lucky Insight!)');
+      // Even with probability 1 the client adds nothing: the server seeds the bonus.
+      expect(reward?.data.points).toBe(10);
+      expect(reward?.data.bonus).toBe(0);
+      expect(reward?.data.bonusMayApply).toBe(true);
+      expect(reward?.description).toContain('bonus may apply');
     });
   });
 

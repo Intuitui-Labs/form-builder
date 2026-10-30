@@ -59,6 +59,8 @@ export interface RemoteSurveyMeta {
     headerImageUrl?: string | null;
   };
   features: Partial<SurveyFeatures> & Record<string, any>;
+  /** The scope's reward program snapshot (server RW5), cached by version for offline estimates. */
+  rewardPolicy?: import('../rewards/types').RewardPolicySnapshot | null;
   experiment?: {
     experimentKey: string;
     variant: string;
@@ -130,6 +132,8 @@ export interface RemoteSubmitResult {
   totalPoints?: number;
   /** Completion voucher, only on an accepted submission's receipt (never in survey details). */
   voucher?: { code: string; discount: string } | null;
+  /** Ledger entries this response produced (server RW5), with the pinned policy version. */
+  rewardTransactions?: import('../rewards/types').LedgerEntry[];
   user?: any;
 }
 

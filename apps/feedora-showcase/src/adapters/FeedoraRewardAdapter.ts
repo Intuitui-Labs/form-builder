@@ -43,28 +43,23 @@ export class FeedoraRewardAdapter implements IRewardEnginePort {
 
     if (points <= 0) return null;
 
-    let title = `+${points} voice points`;
-    let bonus = 0;
-    if (this.features.rewards?.enabled && this.features.rewards?.mode === 'variable') {
-      const prob = this.features.rewards.probability ?? 0.4;
-      if (Math.random() < prob) {
-        const mult = Number(this.features.rewards.minMultiplier ?? 1.5);
-        bonus = Math.max(1, Math.round(points * (mult - 1)));
-        points += bonus;
-        title = `🎲 +${points} Voice Boost (${mult}x Lucky Insight!)`;
-      }
-    }
+    const title = `+${points} voice points`;
+    // The variable bonus is rolled by the server only (seeded per response) so
+    // web and app always award the same points; here we can only announce it.
+    const bonusMayApply = Boolean(this.features.rewards?.enabled && this.features.rewards?.mode === 'variable');
+    const bonus = 0;
 
     return {
       id: `reward:${context.formId ?? 'form'}:${context.completedStepId}`,
       type: 'points',
       title,
-      description: bonus > 0
-        ? `Surprise insight bonus! ${points} points earned for “${page.title ?? context.completedStepId}”.`
+      description: bonusMayApply
+        ? `${points} points earned for “${page.title ?? context.completedStepId}”. A surprise bonus may apply when you submit.`
         : `${points} points earned for “${page.title ?? context.completedStepId}”.`,
       data: {
         points,
         bonus,
+        bonusMayApply,
         breakdown,
         stepId: context.completedStepId,
         stepIndex: context.completedStepIndex,

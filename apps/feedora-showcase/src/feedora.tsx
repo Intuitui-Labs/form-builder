@@ -25,7 +25,12 @@ import { DjangoStudioAdapter } from './adapters/DjangoStudioAdapter';
 import { FEEDORA_AUTH_PROVIDER, FEEDORA_REMOTE } from './config';
 import type { ContributionProfile } from './domain/types';
 import { profileUserIdFromReceipt, recordRemoteSubmissionReceipt } from './domain/recordRemoteSubmissionReceipt';
-import { rememberReceiptVoucher } from './domain/receiptVouchers';
+import { saveReceipt, storedReceiptFrom } from './domain/receiptVouchers';
+import { DjangoRewardsAdapter } from './adapters/DjangoRewardsAdapter';
+import { CachedRewardsAdapter } from './adapters/CachedRewardsAdapter';
+import type { IRewardsAdminPort, IRewardsPort } from './domain/ports/IRewardsPort';
+import { pendingEntriesFrom } from './domain/rewards/pending';
+import type { PendingEntry } from './domain/rewards/types';
 import { voucherFromReceipt } from './domain/surveyFeatureDisplay';
 import { scopeRefFromWire } from './domain/identity';
 import { canonicalEntityId, uniqueEntities } from './domain/entities';
@@ -134,9 +139,15 @@ function createFeedoraOutbox(ownerKey: string): OfflineOutboxQueue<Record<string
   },
   onReceipt: async (envelope, receipt) => {
     const result = receipt.metadata as import('./domain/ports/transportTypes').RemoteSubmitResult | undefined;
-    rememberReceiptVoucher(envelope.id, voucherFromReceipt(result));
     const context = envelope.context;
     if (!context || !result?.responseId || !result.pointsEarned && result.pointsEarned !== 0) return;
+    // Keep the accepted receipt (and any voucher) on the device so it can be
+    // shown again from Rewards after a restart, even for offline-queued submits.
+    await saveReceipt(store, ownerKey, storedReceiptFrom(envelope.id, result as unknown as Record<string, any>, {
+      surveyId: String(context.surveyId ?? envelope.formId),
+      surveyTitle: String(context.surveyTitle ?? context.surveyId ?? 'Survey'),
+      scopeId: String(context.scopeId ?? envelope.tenantId ?? ''),
+    }, voucherFromReceipt(result)));
     const attemptStorageKey = context.transportMetadata?.attemptStorageKey;
     if (attemptStorageKey) {
       await store.removeItem(attemptStorageKey);
@@ -217,6 +228,14 @@ interface FeedoraContextValue {
   resetToDefaultSurvey: () => void;
   outboxPort: OfflineOutboxQueue<Record<string, unknown>>;
   submissionHistory: import('./domain/ports/IEntityStore').SubmissionHistoryRecord[];
+  /** Server ledger reads/redemptions, with offline cache (per scope, never summed). */
+  rewardsPort: IRewardsPort;
+  /** Organisation owners/admins: program, offers, grants, redemption queue. */
+  rewardsAdminPort: IRewardsAdminPort;
+  /** Owner key for on-device receipts and the outbox (user:<id> or guest:<id>). */
+  receiptOwnerKey: string;
+  /** Submits waiting in the outbox, as pending estimates. */
+  readPendingEntries: () => Promise<PendingEntry[]>;
 }
 
 const FeedoraContext = createContext<FeedoraContextValue | null>(null);
@@ -238,6 +257,21 @@ export function FeedoraProvider({ children }: { children: ReactNode }) {
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => authPort.getCurrentUser());
   const outboxOwnerKey = authUser ? `user:${authUser.id}` : `guest:${guestUserId ?? 'guest-user'}`;
   const outboxPort = useMemo(() => createFeedoraOutbox(outboxOwnerKey), [outboxOwnerKey]);
+  const rewardsHttp = useMemo(() => new DjangoRewardsAdapter(FEEDORA_REMOTE.baseUrl, () => (authUser ? null : guestToken)), [authUser?.id, guestToken]);
+  const rewardsPort = useMemo<IRewardsPort>(() => new CachedRewardsAdapter(rewardsHttp, store, outboxOwnerKey), [rewardsHttp, outboxOwnerKey]);
+  const readPendingEntries = useCallback(async () => {
+    const parse = (raw: string | null) => {
+      try {
+        const items = raw ? JSON.parse(raw) : [];
+        return Array.isArray(items) ? items : [];
+      } catch {
+        return [];
+      }
+    };
+    const queue = parse(await store.getItem(feedoraOutboxStorageKey(outboxOwnerKey)));
+    const dead = await outboxPort.getDeadLetterQueue();
+    return pendingEntriesFrom(queue, dead as any);
+  }, [outboxOwnerKey, outboxPort]);
   const [isAccountDrawerOpen, setAccountDrawerOpen] = useState(false);
   const [isWelcomeOpen, setIsWelcomeOpen] = useState(() => !authPort.getCurrentUser());
   const [previewRole, setPreviewRole] = useState<UserRole | null>(null);
@@ -733,6 +767,10 @@ export function FeedoraProvider({ children }: { children: ReactNode }) {
         resetToDefaultSurvey,
         outboxPort,
         submissionHistory,
+        rewardsPort,
+        rewardsAdminPort: rewardsHttp,
+        receiptOwnerKey: outboxOwnerKey,
+        readPendingEntries,
       }}
     >
       {guestUserId ? children : <StartupScreen />}

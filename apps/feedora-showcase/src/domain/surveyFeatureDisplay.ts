@@ -10,6 +10,8 @@
  * Pure: no React Native imports, so vitest can run it in node.
  */
 import { DEFAULT_POINTS } from './types';
+import { estimatePoints, type EstimateAnswer } from './rewards/estimate';
+import type { RewardPolicyDocument } from './rewards/types';
 
 const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -117,22 +119,26 @@ export function questionPointsBadge(questionType: string | undefined, features: 
 /**
  * Running estimate of what the server will award for these answers (before
  * quality flags, attempt rules and any variable bonus, which only the server knows).
+ * Delegates to domain/rewards/estimate (the TS mirror of the server engine),
+ * driven by the scope's cached policy document when one is known.
  */
 export function estimateSurveyPoints(
   values: Record<string, unknown>,
   typesByField: Record<string, string>,
   features: unknown,
   variant?: string | null,
+  document?: RewardPolicyDocument | null,
 ): number {
-  if (variant === 'control') return 0;
-  let total = 0;
+  const answers: EstimateAnswer[] = [];
   for (const [field, type] of Object.entries(typesByField)) {
     const value = values[field];
     if (!isAnswered(value)) continue;
-    const answer = type === 'short' || type === 'open' ? String(value) : '';
-    total += estimateQuestionPoints(type, features, answer);
+    answers.push({ type, text: type === 'short' || type === 'open' ? String(value).trim() : '' });
   }
-  return total;
+  return estimatePoints(
+    { answers, features: asObject(features), variant: variant ?? '' },
+    document ?? undefined,
+  ).points;
 }
 
 /** Progress label text, as the web page writes it. */

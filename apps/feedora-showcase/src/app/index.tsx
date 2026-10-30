@@ -54,7 +54,7 @@ import {
   qrAirDropPort,
 } from '../feedora';
 import { profileUserIdFromReceipt, recordRemoteSubmissionReceipt } from '../domain/recordRemoteSubmissionReceipt';
-import { takeReceiptVoucher } from '../domain/receiptVouchers';
+import { getReceipt } from '../domain/receiptVouchers';
 import { FEEDORA_REMOTE, remoteEnabled } from '../config';
 import { pointsForAnswer } from '../domain/points';
 import { resolveSurveyTheme } from '../domain/surveyTheme';
@@ -124,6 +124,7 @@ export default function SurveyScreen() {
     restoreAuthSession,
     outboxPort,
     submissionHistory,
+    receiptOwnerKey,
   } = useFeedora();
   const [runKey, setRunKey] = useState(0);
   const [toast, setToast] = useState<{ points: number; label: string } | null>(null);
@@ -155,11 +156,26 @@ export default function SurveyScreen() {
     if (!confirmedReceipt) return;
 
     setTotalEarned(confirmedReceipt.pointsEarned);
-    const syncedVoucher = takeReceiptVoucher(pendingSubmissionId);
-    setCompletionInfo((prev) => prev ? { ...prev, synced: true, serverPoints: confirmedReceipt.pointsEarned, voucher: syncedVoucher } : prev);
-    setSyncNote('Response saved to the research server. Your points are confirmed.');
     pendingSubmissionIdRef.current = null;
-  }, [submissionHistory, submitted]);
+    setSyncNote('Response saved to the research server. Your points are confirmed.');
+    // The receipt (and any voucher) was stored on the device when the outbox synced it.
+    let active = true;
+    getReceipt(store, receiptOwnerKey, pendingSubmissionId)
+      .catch(() => null)
+      .then((stored) => {
+        if (!active) return;
+        setCompletionInfo((prev) => prev ? {
+          ...prev,
+          synced: true,
+          serverPoints: confirmedReceipt.pointsEarned,
+          variableBonus: stored?.variableBonus ?? 0,
+          voucher: stored?.voucher ?? null,
+        } : prev);
+      });
+    return () => {
+      active = false;
+    };
+  }, [submissionHistory, submitted, receiptOwnerKey]);
 
   // Institution Selector & Research Arm State (Defects 1 & 15 UX)
   const [consented, setConsented] = useState(true);
@@ -461,7 +477,7 @@ export default function SurveyScreen() {
     let earned = 0;
     if (isGamified && usesSurveyFeatures) {
       // Estimate only (mirrors surveys/points.py); the server's pointsEarned replaces it on sync.
-      earned = estimateSurveyPoints(values as Record<string, unknown>, typesByField, surveyFeatures, experimentVariant);
+      earned = estimateSurveyPoints(values as Record<string, unknown>, typesByField, surveyFeatures, experimentVariant, activeSurveyMeta?.rewardPolicy?.document);
     } else if (isGamified) {
       for (const page of currentSchema.pages) {
         for (const field of page.fields) {
@@ -531,6 +547,8 @@ export default function SurveyScreen() {
           attemptStorageKey: activeSurveyMeta?.survey?.attemptStorageKey ?? '',
         },
         surveyTitle: currentSchema.title,
+        // Shown as "+N pending (estimate)" until the server's receipt replaces it.
+        estimatedPoints: earned,
         displayName: currentName,
         avatar: currentAvatar,
         surveyId: targetUuid,
@@ -873,7 +891,7 @@ export default function SurveyScreen() {
   const liveEarnedPoints = useMemo(() => {
     if (!isGamified) return 0;
     if (usesSurveyFeatures) {
-      return estimateSurveyPoints(formState.values as Record<string, unknown>, typesByField, surveyFeatures, experimentVariant);
+      return estimateSurveyPoints(formState.values as Record<string, unknown>, typesByField, surveyFeatures, experimentVariant, activeSurveyMeta?.rewardPolicy?.document);
     }
     let earned = 0;
     for (const page of currentSchema.pages) {
