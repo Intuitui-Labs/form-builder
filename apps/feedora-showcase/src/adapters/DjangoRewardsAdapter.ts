@@ -3,6 +3,7 @@ import {
   type HistoryResult,
   type IRewardsAdminPort,
   type IRewardsPort,
+  type ManagedProgram,
   type OfferDraft,
   type OffersResult,
   type RedeemResult,
@@ -110,6 +111,10 @@ export class DjangoRewardsAdapter implements IRewardsPort, IRewardsAdminPort {
   // ---- IRewardsAdminPort ----
   private org(orgId: number, rest: string) {
     return `/api/v1/entities/${orgId}/rewards/${rest}`;
+  }
+
+  async listManagedPrograms(): Promise<ManagedProgram[]> {
+    return (await this.get('/api/v1/rewards/me/managed/')).organizations ?? [];
   }
 
   async getProgram(orgId: number) {

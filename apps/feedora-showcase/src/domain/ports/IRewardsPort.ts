@@ -48,7 +48,11 @@ export interface ProgramPerson { userId: string; displayName: string; isMember: 
 export interface PolicyVersionRow { version: string; versionNumber: number; isActive: boolean; redemptionMode: RedemptionMode; effectiveFrom: string }
 
 /** Organisation owners and admins: program, offers, grants, redemption queue. */
+export interface ManagedProgram { id: number; scopeId: string; name: string; role: string; personal: boolean }
+
 export interface IRewardsAdminPort {
+  /** Organisations where the signed-in person is an active owner or admin. */
+  listManagedPrograms(): Promise<ManagedProgram[]>;
   getProgram(orgId: number): Promise<{ rewardPolicy: RewardPolicySnapshot; versions: PolicyVersionRow[] }>;
   publishProgram(orgId: number, document: RewardPolicyDocument, redemptionMode: RedemptionMode): Promise<{ rewardPolicy: RewardPolicySnapshot; versions: PolicyVersionRow[] }>;
   listOrgOffers(orgId: number): Promise<RewardOffer[]>;

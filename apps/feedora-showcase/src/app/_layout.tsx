@@ -198,7 +198,21 @@ function FeedoraTabs() {
             ),
           }}
         />
+        <Tabs.Screen
+          name="rewards"
+          options={{
+            title: 'Rewards',
+            tabBarIcon: ({ color, focused }) => (
+              <Ionicons
+                name={focused ? 'gift' : 'gift-outline'}
+                size={22}
+                color={String(color)}
+              />
+            ),
+          }}
+        />
         {/* Account and settings screens: routable (deep links) but not shown as tabs. */}
+        <Tabs.Screen name="rewards-admin" options={{ href: null, title: 'Reward programs' }} />
         <Tabs.Screen name="reset-password" options={{ href: null, title: 'Reset password' }} />
         <Tabs.Screen name="verify-email" options={{ href: null, title: 'Verify e-mail' }} />
         <Tabs.Screen name="profile" options={{ href: null, title: 'Edit profile' }} />
