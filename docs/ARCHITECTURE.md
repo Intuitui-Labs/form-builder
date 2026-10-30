@@ -11,6 +11,8 @@ tags: [architecture, feedora, django, expo, adr]
 Sources of truth: the Expo app `apps/feedora-showcase` (this repo, branch `wip/feedora-phase-2-foundation`) and the Django API in `NeevSK/research` on `feat/phase-1-backend-hardening`. That branch is extended locally on `feat/response-guest-principal` and `feat/native-parity-api`. `master` of `research` is the original coupled site. It counts only as legacy.
 App paths below are relative to `apps/feedora-showcase/src/`. Django paths are relative to the `research` repo root.
 
+> **Rewards context in depth:** [REWARDS_ARCHITECTURE.md](./REWARDS_ARCHITECTURE.md): append-only reward ledger, org-owned versioned programs, ports and adapters, RW slices.
+
 ## 1. Context and goals
 
 Feedora is a research survey platform. **Organisations** (universities, companies) run **surveys** (HMSAM gamification studies and standard forms). **Participants** answer them, as guests or with accounts, and earn scoped **rewards**. Creators read **analytics** and export data.
