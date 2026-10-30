@@ -73,3 +73,10 @@ export function storedReceiptFrom(
     acceptedAt: String(result.acceptedAt ?? new Date().toISOString()),
   };
 }
+
+/** "10" -> "10% off"; free text ("A free coffee") is shown as written. */
+export function voucherDiscountText(discount: string | null | undefined): string {
+  const d = String(discount ?? '').trim();
+  if (!d) return 'Thank-you voucher';
+  return /^\d+(\.\d+)?$/.test(d) ? `${d}% off` : d;
+}

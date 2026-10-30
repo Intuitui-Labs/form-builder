@@ -46,7 +46,17 @@ export interface LevelInfo {
   points_needed: number;
 }
 
-export interface EarnedBadge { id: string; label: string; icon: string; rule: string; earned: boolean }
+export interface EarnedBadge {
+  id: string;
+  label: string;
+  icon: string;
+  rule: string;
+  earned: boolean;
+  /** Stored awards (server ledger) carry when and where they were earned. */
+  earnedAt?: string;
+  awardId?: string;
+  scopeId?: string;
+}
 
 export interface Wallet {
   scopeId: string;
@@ -54,6 +64,8 @@ export interface Wallet {
   organizationId: number | null;
   name: string;
   programKey: string;
+  /** Display name of the program (additive; absent on older servers). */
+  programName?: string;
   policyVersion: string;
   redemptionMode: RedemptionMode;
   currency: { name: string; emoji: string; color: string };
@@ -98,14 +110,22 @@ export interface RewardOffer {
   description: string;
   emoji: string;
   rewardKind: 'voucher' | 'prize' | 'perk';
-  fulfillmentMode: 'code' | 'manual';
+  /** 'shared_code' is used by thank-you vouchers: the same code for everyone. */
+  fulfillmentMode: 'code' | 'manual' | 'shared_code';
   pointsCost: number;
   perPersonLimit: number | null;
   termsVersion: string;
   termsText: string;
   isActive: boolean;
   available?: number | null;
+  /** 'survey_completion' offers are the per-survey thank-you vouchers; never in the catalogue. */
+  purpose?: 'catalog' | 'survey_completion';
+  surveyId?: string | null;
+  discount?: string;
 }
+
+/** A reward program in one scope (the default first). */
+export interface RewardProgram { programKey: string; name: string; version: string; versionNumber: number; isDefault: boolean }
 
 export type RedemptionStatus = 'requested' | 'approved' | 'fulfilled' | 'rejected' | 'cancelled';
 
@@ -123,6 +143,8 @@ export interface Redemption {
   code: string | null;
   createdAt: string;
   fulfilledAt: string | null;
+  purpose?: 'catalog' | 'survey_completion';
+  discount?: string;
   person?: { userId: string; displayName: string } | null;
 }
 

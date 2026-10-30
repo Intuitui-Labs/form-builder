@@ -104,6 +104,9 @@ export interface SurveyFeatureState {
   readonly features: Record<string, unknown>;
   readonly isDraft: boolean;
   readonly isActive: boolean;
+  /** The reward program this survey earns into, and the programs its scope offers (newer servers). */
+  readonly rewardProgram?: string | null;
+  readonly rewardPrograms?: ReadonlyArray<{ programKey: string; name: string; isDefault: boolean }>;
 }
 
 /** Error raised by studio calls; `code` mirrors the API's machine-readable code (e.g. survey_has_responses). */

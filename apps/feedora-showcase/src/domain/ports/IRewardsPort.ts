@@ -4,7 +4,7 @@
  * adapters/CachedRewardsAdapter for offline reads.
  */
 import type {
-  LedgerEntry, Redemption, RedemptionMode, RewardOffer, RewardPolicyDocument, RewardPolicySnapshot, Wallet,
+  LedgerEntry, Redemption, RedemptionMode, RewardOffer, RewardPolicyDocument, RewardPolicySnapshot, RewardProgram, Wallet,
 } from '../rewards/types';
 
 export class RewardsApiError extends Error {
@@ -28,7 +28,17 @@ export interface IRewardsPort {
   listMyRedemptions(): Promise<Redemption[]>;
   cancelRedemption(redemptionId: string): Promise<Redemption>;
   exportStatement(): Promise<{ jws: string; kid: string }>;
+  /** Programs a survey in this scope can earn into (default first). */
+  listPrograms(scopeId: string): Promise<RewardProgram[]>;
+  /** Open Badges 3.0 credential for one stored badge award (server may have it switched off). */
+  exportBadgeCredential(awardId: string): Promise<BadgeCredential>;
+  listConsents(): Promise<SharingConsent[]>;
+  setConsent(purpose: SharingPurpose, scopeId: string, granted: boolean): Promise<SharingConsent[]>;
 }
+
+export interface BadgeCredential { credential: Record<string, unknown>; jwt: string | null; signed: boolean }
+export type SharingPurpose = 'webhooks' | 'open_badges';
+export interface SharingConsent { purpose: SharingPurpose; scopeId: string | null; granted: boolean; grantedAt: string; revokedAt: string | null }
 
 export interface OfferDraft {
   title: string;
@@ -42,28 +52,37 @@ export interface OfferDraft {
   termsText?: string;
   isActive?: boolean;
   codes?: string[];
+  /** Program within the scope; the scope's default when omitted. */
+  programKey?: string;
 }
 
 export interface ProgramPerson { userId: string; displayName: string; isMember: boolean; points: number }
 export interface PolicyVersionRow { version: string; versionNumber: number; isActive: boolean; redemptionMode: RedemptionMode; effectiveFrom: string }
 
-/** Organisation owners and admins: program, offers, grants, redemption queue. */
-export interface ManagedProgram { id: number; scopeId: string; name: string; role: string; personal: boolean }
+/**
+ * Which program an admin is managing: an organisation id, or the platform-wide
+ * program (Feedora staff only; the server refuses everyone else).
+ */
+export type AdminScope = number | 'platform';
+
+/** Organisation owners and admins (and staff, for the platform): program, offers, grants, queue. */
+export interface ManagedProgram { id: AdminScope; scopeId: string; name: string; role: string; personal: boolean }
 
 export interface IRewardsAdminPort {
-  /** Organisations where the signed-in person is an active owner or admin. */
+  /** Organisations where the signed-in person is an owner or admin; staff also get the platform first. */
   listManagedPrograms(): Promise<ManagedProgram[]>;
-  getProgram(orgId: number): Promise<{ rewardPolicy: RewardPolicySnapshot; versions: PolicyVersionRow[] }>;
-  publishProgram(orgId: number, document: RewardPolicyDocument, redemptionMode: RedemptionMode): Promise<{ rewardPolicy: RewardPolicySnapshot; versions: PolicyVersionRow[] }>;
-  listOrgOffers(orgId: number): Promise<RewardOffer[]>;
-  createOffer(orgId: number, draft: OfferDraft): Promise<RewardOffer>;
-  updateOffer(orgId: number, offerId: number, changes: Partial<OfferDraft>): Promise<RewardOffer>;
-  addCodes(orgId: number, offerId: number, codes: string[]): Promise<{ added: number; offer: RewardOffer }>;
-  listPeople(orgId: number): Promise<ProgramPerson[]>;
-  grantPoints(orgId: number, input: { userId: string; points: number; note: string; clientRequestId: string }): Promise<LedgerEntry>;
-  grantOffer(orgId: number, input: { userId: string; offerId: number; note: string; clientRequestId: string }): Promise<Redemption>;
-  listRedemptions(orgId: number, status?: string): Promise<Redemption[]>;
-  actOnRedemption(orgId: number, redemptionId: string, action: 'approve' | 'fulfill' | 'reject', note?: string): Promise<Redemption>;
-  listEntries(orgId: number): Promise<LedgerEntry[]>;
-  reverseEntry(orgId: number, entryId: string, note: string): Promise<LedgerEntry>;
+  getProgram(orgId: AdminScope, programKey?: string): Promise<{ rewardPolicy: RewardPolicySnapshot; versions: PolicyVersionRow[] }>;
+  publishProgram(orgId: AdminScope, document: RewardPolicyDocument, redemptionMode: RedemptionMode, programKey?: string): Promise<{ rewardPolicy: RewardPolicySnapshot; versions: PolicyVersionRow[] }>;
+  listOrgOffers(orgId: AdminScope): Promise<RewardOffer[]>;
+  createOffer(orgId: AdminScope, draft: OfferDraft): Promise<RewardOffer>;
+  updateOffer(orgId: AdminScope, offerId: number, changes: Partial<OfferDraft>): Promise<RewardOffer>;
+  addCodes(orgId: AdminScope, offerId: number, codes: string[]): Promise<{ added: number; offer: RewardOffer }>;
+  listPeople(orgId: AdminScope): Promise<ProgramPerson[]>;
+  grantPoints(orgId: AdminScope, input: { userId: string; points: number; note: string; clientRequestId: string; programKey?: string }): Promise<LedgerEntry>;
+  grantOffer(orgId: AdminScope, input: { userId: string; offerId: number; note: string; clientRequestId: string }): Promise<Redemption>;
+  listRedemptions(orgId: AdminScope, status?: string): Promise<Redemption[]>;
+  actOnRedemption(orgId: AdminScope, redemptionId: string, action: 'approve' | 'fulfill' | 'reject', note?: string): Promise<Redemption>;
+  listEntries(orgId: AdminScope): Promise<LedgerEntry[]>;
+  reverseEntry(orgId: AdminScope, entryId: string, note: string): Promise<LedgerEntry>;
+  listScopePrograms(orgId: AdminScope): Promise<RewardProgram[]>;
 }

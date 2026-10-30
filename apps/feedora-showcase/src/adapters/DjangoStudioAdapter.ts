@@ -191,7 +191,10 @@ export class DjangoStudioAdapter implements ICreatorStudioPort {
 
   async getSurveyFeatures(uuid: string): Promise<SurveyFeatureState> {
     const data = await this.json(`/api/v1/surveys/${uuid}/features/`, { method: 'GET' }, 'Failed to load survey features');
-    return { uuid: data.uuid, features: data.features ?? {}, isDraft: Boolean(data.isDraft), isActive: Boolean(data.isActive) };
+    return {
+      uuid: data.uuid, features: data.features ?? {}, isDraft: Boolean(data.isDraft), isActive: Boolean(data.isActive),
+      rewardProgram: data.rewardProgram ?? null, rewardPrograms: data.rewardPrograms ?? [],
+    };
   }
 
   async updateSurveyFeatures(uuid: string, features: Record<string, unknown>): Promise<SurveyFeatureState> {
@@ -200,7 +203,10 @@ export class DjangoStudioAdapter implements ICreatorStudioPort {
       { method: 'POST', headers: await this.mutationHeaders(), body: JSON.stringify({ action: 'save', features }) },
       'Failed to save survey features',
     );
-    return { uuid: data.uuid, features: data.features ?? {}, isDraft: Boolean(data.isDraft), isActive: Boolean(data.isActive) };
+    return {
+      uuid: data.uuid, features: data.features ?? {}, isDraft: Boolean(data.isDraft), isActive: Boolean(data.isActive),
+      rewardProgram: data.rewardProgram ?? null, rewardPrograms: data.rewardPrograms ?? [],
+    };
   }
 
   async exportResponsesCsv(uuid: string): Promise<{ filename: string; csv: string }> {

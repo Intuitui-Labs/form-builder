@@ -4,7 +4,7 @@
  * storage when the network is unavailable. Writes (redeem, cancel) always go
  * to the server; a redemption is never queued offline.
  */
-import type { HistoryResult, IRewardsPort, OffersResult, WalletsResult } from '../domain/ports/IRewardsPort';
+import type { HistoryResult, IRewardsPort, OffersResult, SharingPurpose, WalletsResult } from '../domain/ports/IRewardsPort';
 import type { RewardPolicySnapshot } from '../domain/rewards/types';
 import type { KeyValueStorage } from '../domain/receiptVouchers';
 
@@ -123,5 +123,21 @@ export class CachedRewardsAdapter implements IRewardsPort {
 
   exportStatement() {
     return this.inner.exportStatement();
+  }
+
+  listPrograms(scopeId: string) {
+    return this.inner.listPrograms(scopeId);
+  }
+
+  exportBadgeCredential(awardId: string) {
+    return this.inner.exportBadgeCredential(awardId);
+  }
+
+  listConsents() {
+    return this.inner.listConsents();
+  }
+
+  setConsent(purpose: SharingPurpose, scopeId: string, granted: boolean) {
+    return this.inner.setConsent(purpose, scopeId, granted);
   }
 }
