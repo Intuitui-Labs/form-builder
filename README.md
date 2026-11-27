@@ -1,5 +1,9 @@
 # Form Builder Engine (`@intuitui-labs/form-builder-engine`)
 
+> [!NOTE]
+> **Repository Status: Stalled (2026-11-27)**  
+> Active development on this repository is paused indefinitely because the primary maintainer is unavailable (bus factor).
+
 [![CI](https://github.com/intuitui-labs/form-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/intuitui-labs/form-builder/actions/workflows/ci.yml)
 [![Matrix Tests](https://github.com/intuitui-labs/form-builder/actions/workflows/matrix-test.yml/badge.svg)](https://github.com/intuitui-labs/form-builder/actions/workflows/matrix-test.yml)
 [![npm](https://img.shields.io/npm/v/@intuitui-labs/form-builder-engine?style=flat-square&color=2563EB)](https://www.npmjs.com/package/@intuitui-labs/form-builder-engine)
